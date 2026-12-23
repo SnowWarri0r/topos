@@ -306,6 +306,12 @@ function fmtRate(kbps) {
   return `${kbps.toFixed(0)} KB/s`;
 }
 
+function fmtSizeGB(gb) {
+  const v = Number(gb || 0);
+  if (v >= 1024) return `${(v / 1024).toFixed(1)} TB`;
+  return `${v.toFixed(1)} GB`;
+}
+
 function barClass(pct, freeGB) {
   if (freeGB !== undefined && freeGB < 15) return "crit";
   if (freeGB !== undefined && freeGB < 25) return "warn";
@@ -371,6 +377,7 @@ function renderFleet() {
   return `<div class="grid">${state.fleet.map((n) => {
     const m = n.metrics || {};
     const disk = m.disk || {};
+    const disks = Array.isArray(m.disks) ? m.disks : [];
     const gpus = m.gpus || [];
     const peers = m.easytier_peers || [];
     const name = n.hello.node_name;
@@ -403,8 +410,8 @@ function renderFleet() {
           <div class="bar ${barClass(m.mem_percent)}"><i style="width:${Math.min(100, m.mem_percent || 0)}%"></i></div>
         </div>
         <div class="mbox">
-          <div class="mlabel"><span>${t("diskFree")}</span><span>${(disk.used_percent || 0).toFixed(0)}% ${t("used")}</span></div>
-          <div class="mval">${(disk.free_gb || 0).toFixed(1)} GB</div>
+          <div class="mlabel"><span>${t("diskFree")}${disk.mount && disks.length > 1 ? ` (${esc(disk.mount)})` : ""}</span><span>${(disk.used_percent || 0).toFixed(0)}% ${t("used")}</span></div>
+          <div class="mval">${fmtSizeGB(disk.free_gb)}</div>
           <div class="bar ${barClass(disk.used_percent, disk.free_gb)}"><i style="width:${Math.min(100, disk.used_percent || 0)}%"></i></div>
         </div>
         <div class="mbox">
@@ -412,6 +419,14 @@ function renderFleet() {
           <div class="mval" style="font-size:12px">↓${fmtRate(m.net_rx_kbps)}<br/>↑${fmtRate(m.net_tx_kbps)}</div>
         </div>
       </div>
+
+      ${disks.length > 1 ? `
+      <div class="sub-strip" style="margin-top:8px">
+        ${disks.map((dk) => {
+          const cls = dk.free_gb < 15 || dk.used_percent >= 92 ? "pill-red" : dk.free_gb < 25 || dk.used_percent >= 80 ? "pill-amber" : "";
+          return `<span class="pill ${cls}">${esc(dk.mount)} ${fmtSizeGB(dk.free_gb)} / ${fmtSizeGB(dk.total_gb)}</span>`;
+        }).join("")}
+      </div>` : ""}
 
       ${gpus.map((g) => `
         <div class="mbox" style="margin-top:8px">

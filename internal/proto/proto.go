@@ -58,6 +58,7 @@ type HardwareMetrics struct {
 	MemPercent    float64        `json:"mem_percent"`
 	SwapPercent   float64        `json:"swap_percent,omitempty"`
 	Disk          DiskInfo       `json:"disk"`
+	Disks         []DiskInfo     `json:"disks,omitempty"`
 	NetRxKBps     float64        `json:"net_rx_kbps"`
 	NetTxKBps     float64        `json:"net_tx_kbps"`
 	UptimeSec     uint64         `json:"uptime_sec"`

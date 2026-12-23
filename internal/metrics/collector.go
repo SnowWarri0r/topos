@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,22 +70,7 @@ func (c *Collector) Collect(ctx context.Context) proto.HardwareMetrics {
 		m.SwapPercent = round1(sw.UsedPercent)
 	}
 
-	mount := "/"
-	if runtime.GOOS == "windows" {
-		mount = "C:\\"
-	} else if runtime.GOOS == "darwin" {
-		if _, err := os.Stat("/System/Volumes/Data"); err == nil {
-			mount = "/System/Volumes/Data"
-		}
-	}
-	if du, err := disk.UsageWithContext(ctx, mount); err == nil && du != nil {
-		m.Disk = proto.DiskInfo{
-			Mount:       mount,
-			TotalGB:     round1(float64(du.Total) / (1024 * 1024 * 1024)),
-			FreeGB:      round1(float64(du.Free) / (1024 * 1024 * 1024)),
-			UsedPercent: round1(du.UsedPercent),
-		}
-	}
+	m.Disk, m.Disks = collectDisks(ctx)
 
 	if ioStats, err := net.IOCountersWithContext(ctx, false); err == nil && len(ioStats) > 0 {
 		rx := ioStats[0].BytesRecv
@@ -115,6 +101,110 @@ func (c *Collector) Collect(ctx context.Context) proto.HardwareMetrics {
 	m.EasyTierPeers = c.collectEasyTierPeers(ctx)
 
 	return m
+}
+
+func collectDisks(ctx context.Context) (proto.DiskInfo, []proto.DiskInfo) {
+	primaryMount := "/"
+	if runtime.GOOS == "windows" {
+		primaryMount = "C:\\"
+	} else if runtime.GOOS == "darwin" {
+		if _, err := os.Stat("/System/Volumes/Data"); err == nil {
+			primaryMount = "/System/Volumes/Data"
+		}
+	}
+
+	var primary proto.DiskInfo
+	if du, err := disk.UsageWithContext(ctx, primaryMount); err == nil && du != nil && du.Total > 0 {
+		primary = proto.DiskInfo{
+			Mount:       cleanMountLabel(primaryMount, runtime.GOOS),
+			TotalGB:     round1(float64(du.Total) / (1024 * 1024 * 1024)),
+			FreeGB:      round1(float64(du.Free) / (1024 * 1024 * 1024)),
+			UsedPercent: round1(du.UsedPercent),
+		}
+	}
+
+	parts, err := disk.PartitionsWithContext(ctx, false)
+	if err != nil || len(parts) == 0 {
+		if primary.TotalGB > 0 {
+			return primary, []proto.DiskInfo{primary}
+		}
+		return primary, nil
+	}
+
+	seen := make(map[string]bool)
+	var list []proto.DiskInfo
+	for _, p := range parts {
+		mp := strings.TrimSpace(p.Mountpoint)
+		if mp == "" || shouldSkipPartition(mp, p.Fstype, runtime.GOOS) {
+			continue
+		}
+		label := cleanMountLabel(mp, runtime.GOOS)
+		if seen[label] {
+			continue
+		}
+		du, err := disk.UsageWithContext(ctx, mp)
+		if err != nil || du == nil || du.Total == 0 {
+			continue
+		}
+		seen[label] = true
+		info := proto.DiskInfo{
+			Mount:       label,
+			TotalGB:     round1(float64(du.Total) / (1024 * 1024 * 1024)),
+			FreeGB:      round1(float64(du.Free) / (1024 * 1024 * 1024)),
+			UsedPercent: round1(du.UsedPercent),
+		}
+		list = append(list, info)
+	}
+
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].Mount < list[j].Mount
+	})
+	if primary.TotalGB == 0 && len(list) > 0 {
+		primary = list[0]
+	}
+	return primary, list
+}
+
+func cleanMountLabel(mp, goos string) string {
+	if goos == "windows" {
+		return strings.TrimRight(mp, `\/`)
+	}
+	if goos == "darwin" && mp == "/System/Volumes/Data" {
+		return "/"
+	}
+	return mp
+}
+
+func shouldSkipPartition(mp, fstype, goos string) bool {
+	if goos == "windows" {
+		return false
+	}
+	fs := strings.ToLower(fstype)
+	switch fs {
+	case "tmpfs", "devtmpfs", "devfs", "squashfs", "overlay", "autofs", "proc", "sysfs", "cgroup", "cgroup2", "efivarfs":
+		return true
+	}
+	if goos == "darwin" {
+		if mp == "/System/Volumes/Data" {
+			return false
+		}
+		if strings.HasPrefix(mp, "/System/Volumes/") || strings.HasPrefix(mp, "/dev") {
+			return true
+		}
+		// Avoid duplicating root when /System/Volumes/Data represents the main APFS data volume
+		if mp == "/" {
+			if _, err := os.Stat("/System/Volumes/Data"); err == nil {
+				return true
+			}
+		}
+		return false
+	}
+	for _, pref := range []string{"/proc", "/sys", "/dev", "/run", "/snap", "/boot"} {
+		if mp == pref || strings.HasPrefix(mp, pref+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Collector) collectNvidiaGPU(ctx context.Context) []proto.GPUInfo {
