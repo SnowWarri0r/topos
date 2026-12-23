@@ -354,7 +354,7 @@ function renderFleet() {
           <div class="node-title">
             <span class="dot ${n.online ? "on" : ""}"></span>
             <span>${esc(name)}</span>
-            ${n.hello.has_herdr ? `<span class="pill pill-purple">Herdr ${n.agent_count || 0}</span>` : ""}
+            ${(n.hello.has_herdr || n.hello.has_tmux) ? `<span class="pill pill-purple">${n.hello.has_herdr && n.hello.has_tmux ? "Herdr+tmux" : n.hello.has_herdr ? "Herdr" : "tmux"} ${n.agent_count || 0}</span>` : ""}
           </div>
           <div class="meta-line">${esc(n.hello.os)}/${esc(n.hello.arch)} · ${esc(n.hello.easytier_ip || "-")} · up ${fmtUptime(m.uptime_sec)}</div>
         </div>

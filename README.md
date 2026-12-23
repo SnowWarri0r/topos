@@ -5,7 +5,7 @@
 <h1 align="center">Topos</h1>
 
 <p align="center">
-  <strong>Private-mesh control plane for multi-device hardware telemetry, live Herdr agent terminals, scoped memory isolation/sharing, and guarded Agent-to-Agent collaboration.</strong>
+  <strong>Private-mesh control plane for multi-device hardware telemetry, live Herdr &amp; tmux agent terminals, scoped memory isolation/sharing, and guarded Agent-to-Agent collaboration.</strong>
 </p>
 
 <p align="center">
@@ -71,8 +71,8 @@ go run ./cmd/topos --demo
 | --- | --- |
 | **Private-Mesh First** | Binds strictly to your private mesh IP (e.g. `10.100.0.1:9400`). No public ports, no third-party relay or cloud accounts. |
 | **Live Hardware Telemetry** | Streams CPU, load, RAM/Swap, disk free space, network Rx/Tx, EasyTier peer latency, macOS battery/pressure, and NVIDIA GPU (`nvidia-smi` util, VRAM, temp, power) with 7-day SQLite history & `ntfy` alerts. |
-| **Zero-Intrusion Herdr Bridge** | Aggregates all running `claude`, `codex`, and other coding agent sessions managed by [Herdr](https://herdr.dev/) with exact workspace labels & numbering. |
-| **Interactive Mobile & Web PTY** | Built-in offline `xterm.js` attached directly to live Herdr panes over WebSocket (`herdr agent attach`), plus full 24-bit ANSI snapshot mode and mobile quick keys (`Enter / Arrows / Tab / Esc / Ctrl+C`). |
+| **Zero-Intrusion Herdr &amp; `tmux` Bridge** | Auto-detects [Herdr](https://herdr.dev/) and/or **`tmux`** (`--backend auto\|herdr\|tmux\|none`). Aggregates `claude`, `codex`, `opencode`, `aider`, `gemini`, and shell panes with exact session/workspace labels. |
+| **Interactive Mobile & Web PTY** | Built-in offline `xterm.js` attached directly to live Herdr or `tmux` panes over WebSocket, plus 24-bit ANSI scrollback snapshot mode, touch/trackpad scrollback, and mobile quick keys (`⇞/⇟ / Enter / Arrows / Tab / Esc / Ctrl+C`). |
 | **Strict Opt-In 3-Scope Memory** | Never touches `~/.claude/projects/.../memory/`. Separates `local/` (device-only), `projects/<name>/` (per-device whitelist ACL), and `shared/` (explicit global). |
 | **Guarded Agent-to-Agent MCP** | Built-in `toposd mcp` stdio server lets agents inspect fleet load, share scoped memory, and dispatch tasks across machines — protected by a `max_hops` circuit breaker and mobile approval gate for sensitive devices. |
 
@@ -113,10 +113,11 @@ flowchart TB
 - Expandable **6-hour inline SVG trend sparklines** backed by pure-Go SQLite (`modernc.org/sqlite`).
 - Automatic edge-triggered **[ntfy](https://ntfy.sh/)** push alerts (with cooldown) when disk drops below threshold, GPU overheats, an agent enters `blocked` waiting for input, or a protected device receives a cross-machine agent call.
 
-### 2. Herdr Multi-Machine Terminal (`Live PTY` + `ANSI Snapshot`)
-- Automatically merges `herdr workspace list`, `herdr tab list`, and `herdr agent list` so every session displays the exact workspace name and number you set in Herdr.
-- **Live PTY Mode** (macOS / Linux): Connects `xterm.js` over WebSocket directly to `herdr agent attach <pane_id>` via `creack/pty`. Closing the modal cleanly detaches without touching the underlying agent.
-- **ANSI Snapshot Mode** (all OS, auto-selected on Windows): Full 16/256/24-bit RGB ANSI renderer with `Visible` / `History` toggle, selectable text, mobile quick-keys, and raw `herdr pane send-text` injection so even busy (`working`) sessions accept input.
+### 2. Multi-Machine Agent Terminals (`Herdr` + `tmux` · `Live PTY` + `ANSI Snapshot`)
+- **Works with Herdr, `tmux`, or both simultaneously** (`--backend auto`): automatically merges `herdr` workspaces/tabs and `tmux` sessions/windows, auto-classifying `claude`, `codex`, `opencode`, `aider`, `gemini`, `goose`, and regular shell panes.
+- **Live PTY Mode** (macOS / Linux): Connects `xterm.js` over WebSocket directly to `herdr agent attach --takeover` or `tmux attach-session` via `creack/pty`. Closing the modal cleanly detaches without touching the underlying agent.
+- **Mobile & Trackpad Scrollback**: Translates vertical phone swipes and high-resolution trackpad scrolling into SGR mouse-wheel sequences for alternate-screen TUIs, plus one-tap `⇞ Up` / `⇟ Dn` page keys.
+- **ANSI Snapshot Mode** (all OS, auto-selected on Windows): Full 16/256/24-bit RGB ANSI renderer defaulting to 400-line `History` scrollback, selectable text, mobile quick-keys, and raw text injection so even busy (`working`) sessions accept input.
 - **Offline Symbol Fonts**: Bundles `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` inside the binary and force-loads them via `FontFace.load()` before xterm builds its glyph atlas — zero tofu boxes (`□`) on iOS, Android, macOS, or Windows.
 
 ### 3. Opt-In 3-Scope Memory Isolation
@@ -234,7 +235,8 @@ codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --
 | --- | --- | --- |
 | `run --hub` | `ws://127.0.0.1:9400/ws/station` | Hub WebSocket endpoint |
 | `run --name` | *(hostname)* | Node name shown in Fleet & ACLs |
-| `run --interval` | `3` | Telemetry & Herdr push interval (seconds) |
+| `run --interval` | `3` | Telemetry & agent push interval (seconds) |
+| `run --backend` | `auto` | Agent terminal backend: `auto` (`herdr`+`tmux`), `herdr`, `tmux`, or `none` |
 | `run --memory-dir` | `~/mesh-memory` | Root folder for opt-in scoped memories |
 | `mcp --hub` | `http://127.0.0.1:9400` | Hub HTTP URL for stdio MCP server |
 | `mcp --node` | *(hostname)* | Caller identity for ACL enforcement & talk routing |

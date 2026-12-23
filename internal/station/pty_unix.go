@@ -3,6 +3,7 @@
 package station
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/SnowWarri0r/topos/internal/proto"
+	"github.com/SnowWarri0r/topos/internal/tmux"
 	"github.com/creack/pty"
 )
 
@@ -41,16 +43,32 @@ func (d *Daemon) openPTYSession(req proto.TermOpen, send func(proto.WSMessage) e
 		raw, _ := json.Marshal(proto.TermClose{SessionID: req.SessionID, Reason: reason})
 		_ = send(proto.WSMessage{Type: "term_closed", Payload: raw})
 	}
-	if !d.herdr.Available() {
-		sendClosed("herdr binary not available on this node")
-		return
-	}
 	cols, rows := req.Cols, req.Rows
 	if cols < 20 {
 		cols = 100
 	}
 	if rows < 8 {
 		rows = 30
+	}
+
+	var cmd *exec.Cmd
+	if tmux.IsTarget(req.Target) {
+		if !d.useTmux {
+			sendClosed("tmux binary not available on this node")
+			return
+		}
+		session, err := d.tmux.PrepareAttach(context.Background(), req.Target)
+		if err != nil {
+			sendClosed(err.Error())
+			return
+		}
+		cmd = exec.Command(d.tmux.BinPath(), "attach-session", "-t", session)
+	} else {
+		if !d.useHerdr {
+			sendClosed("herdr binary not available on this node")
+			return
+		}
+		cmd = exec.Command(d.herdr.BinPath(), "agent", "attach", req.Target, "--takeover")
 	}
 
 	// Clean up any stale local PTY session targeting the same pane before re-attaching
@@ -67,7 +85,6 @@ func (d *Daemon) openPTYSession(req proto.TermOpen, send func(proto.WSMessage) e
 		old.Close()
 	}
 
-	cmd := exec.Command(d.herdr.BinPath(), "agent", "attach", req.Target, "--takeover")
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: rows, Cols: cols})
 	if err != nil {

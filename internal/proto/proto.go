@@ -12,6 +12,7 @@ type StationHello struct {
 	EasyTierIP   string   `json:"easytier_ip,omitempty"`
 	Hostname     string   `json:"hostname"`
 	HasHerdr     bool     `json:"has_herdr"`
+	HasTmux      bool     `json:"has_tmux,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	Version      string   `json:"version"`
 }

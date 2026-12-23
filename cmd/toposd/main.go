@@ -33,6 +33,8 @@ func runDaemon(args []string) {
 	nodeName := fs.String("name", "", "Node name (defaults to hostname)")
 	token := fs.String("token", os.Getenv("TOPOS_TOKEN"), "Shared auth token")
 	herdrPath := fs.String("herdr", "", "Explicit path to herdr binary (auto-detected if empty)")
+	tmuxPath := fs.String("tmux", "", "Explicit path to tmux binary (auto-detected if empty)")
+	backend := fs.String("backend", "auto", "Agent terminal backend: auto (herdr+tmux), herdr, tmux, or none")
 	memRoot := fs.String("memory-dir", "", "Root directory for explicit opt-in memories (default ~/mesh-memory)")
 	intervalSec := fs.Int("interval", 3, "Telemetry push interval in seconds")
 	_ = fs.Parse(args)
@@ -42,6 +44,8 @@ func runDaemon(args []string) {
 		NodeName:   *nodeName,
 		Token:      *token,
 		HerdrPath:  *herdrPath,
+		TmuxPath:   *tmuxPath,
+		Backend:    *backend,
 		MemoryRoot: *memRoot,
 		Interval:   time.Duration(*intervalSec) * time.Second,
 		Version:    "0.1.0",

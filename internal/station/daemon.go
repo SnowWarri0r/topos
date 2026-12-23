@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/SnowWarri0r/topos/internal/memory"
 	"github.com/SnowWarri0r/topos/internal/metrics"
 	"github.com/SnowWarri0r/topos/internal/proto"
+	"github.com/SnowWarri0r/topos/internal/tmux"
 	"github.com/gorilla/websocket"
 )
 
@@ -23,6 +25,8 @@ type Config struct {
 	NodeName   string
 	Token      string
 	HerdrPath  string
+	TmuxPath   string
+	Backend    string // auto | herdr | tmux | none
 	MemoryRoot string
 	Interval   time.Duration
 	Version    string
@@ -32,6 +36,9 @@ type Daemon struct {
 	cfg         Config
 	collector   *metrics.Collector
 	herdr       *herdr.Bridge
+	tmux        *tmux.Bridge
+	useHerdr    bool
+	useTmux     bool
 	memStore    *memory.Store
 	ptyMu       sync.Mutex
 	ptySessions map[string]*ptySession
@@ -48,14 +55,23 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 	if cfg.Version == "" {
 		cfg.Version = "0.1.0"
 	}
+	mode := strings.ToLower(strings.TrimSpace(cfg.Backend))
+	if mode == "" {
+		mode = "auto"
+	}
 	ms, err := memory.NewStore(cfg.MemoryRoot, cfg.NodeName)
 	if err != nil {
 		return nil, err
 	}
+	hb := herdr.NewBridge(cfg.NodeName, cfg.HerdrPath)
+	tb := tmux.NewBridge(cfg.NodeName, cfg.TmuxPath)
 	return &Daemon{
 		cfg:         cfg,
 		collector:   metrics.NewCollector(),
-		herdr:       herdr.NewBridge(cfg.NodeName, cfg.HerdrPath),
+		herdr:       hb,
+		tmux:        tb,
+		useHerdr:    (mode == "auto" || mode == "herdr") && hb.Available(),
+		useTmux:     (mode == "auto" || mode == "tmux") && tb.Available(),
 		memStore:    ms,
 		ptySessions: make(map[string]*ptySession),
 	}, nil
@@ -110,14 +126,15 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Arch:       runtime.GOARCH,
 		EasyTierIP: metrics.DetectEasyTierIP(),
 		Hostname:   hn,
-		HasHerdr:   d.herdr.Available(),
+		HasHerdr:   d.useHerdr,
+		HasTmux:    d.useTmux,
 		Version:    d.cfg.Version,
 	}
 	helloRaw, _ := json.Marshal(hello)
 	if err := sendJSON(proto.WSMessage{Type: "hello", Payload: helloRaw}); err != nil {
 		return err
 	}
-	log.Printf("[toposd] connected to %s as %q (herdr=%v, ip=%s)", d.cfg.HubWSURL, d.cfg.NodeName, hello.HasHerdr, hello.EasyTierIP)
+	log.Printf("[toposd] connected to %s as %q (herdr=%v, tmux=%v, ip=%s)", d.cfg.HubWSURL, d.cfg.NodeName, hello.HasHerdr, hello.HasTmux, hello.EasyTierIP)
 
 	// Start periodic snapshot publisher
 	sctx, cancel := context.WithCancel(ctx)
@@ -128,7 +145,17 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 
 	pushSnapshot := func() error {
 		m := d.collector.Collect(sctx)
-		agents, _ := d.herdr.ListAgents(sctx)
+		var agents []proto.AgentInfo
+		if d.useHerdr {
+			if list, err := d.herdr.ListAgents(sctx); err == nil {
+				agents = append(agents, list...)
+			}
+		}
+		if d.useTmux {
+			if list, err := d.tmux.ListAgents(sctx); err == nil {
+				agents = append(agents, list...)
+			}
+		}
 		snap := proto.StationSnapshot{
 			NodeName: d.cfg.NodeName,
 			Metrics:  m,
@@ -203,7 +230,11 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 		var p proto.AgentReadReq
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			var out string
-			out, err = d.herdr.ReadAgent(ctx, p.Target, p.Lines, p.Source, p.Format)
+			if tmux.IsTarget(p.Target) {
+				out, err = d.tmux.ReadAgent(ctx, p.Target, p.Lines, p.Source, p.Format)
+			} else {
+				out, err = d.herdr.ReadAgent(ctx, p.Target, p.Lines, p.Source, p.Format)
+			}
 			if err == nil {
 				result = proto.AgentReadResp{Output: out}
 			}
@@ -211,7 +242,20 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 	case "agent.prompt":
 		var p proto.AgentPromptReq
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
-			if p.Raw {
+			if tmux.IsTarget(p.Target) {
+				if p.Raw {
+					err = d.tmux.SendText(ctx, p.Target, p.Text, true)
+					if err == nil {
+						result = proto.AgentPromptResp{OK: true}
+					}
+				} else {
+					var out string
+					out, err = d.tmux.PromptAgent(ctx, p.Target, p.Text, p.Wait, p.TimeoutSec)
+					if err == nil {
+						result = proto.AgentPromptResp{OK: true, Output: out}
+					}
+				}
+			} else if p.Raw {
 				err = d.herdr.SendText(ctx, p.Target, p.Text, true)
 				if err == nil {
 					result = proto.AgentPromptResp{OK: true}
@@ -227,7 +271,11 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 	case "agent.send_keys":
 		var p proto.AgentSendKeysReq
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
-			err = d.herdr.SendKeys(ctx, p.Target, p.Keys)
+			if tmux.IsTarget(p.Target) {
+				err = d.tmux.SendKeys(ctx, p.Target, p.Keys)
+			} else {
+				err = d.herdr.SendKeys(ctx, p.Target, p.Keys)
+			}
 			if err == nil {
 				result = map[string]bool{"ok": true}
 			}

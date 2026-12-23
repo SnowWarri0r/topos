@@ -5,7 +5,7 @@
 <h1 align="center">Topos</h1>
 
 <p align="center">
-  <strong>纯私有内网的多设备硬件监控、Herdr 实时交互终端、三层隔离/共享记忆与受控跨机 Agent 协作面板。</strong>
+  <strong>纯私有内网的多设备硬件监控、Herdr / tmux 实时交互终端、三层隔离/共享记忆与受控跨机 Agent 协作面板。</strong>
 </p>
 
 <p align="center">
@@ -68,10 +68,10 @@ go run ./cmd/topos --demo
 - **Fleet 硬件监控与告警**
   - 实时采集 CPU、负载、内存/Swap、磁盘余量、实时网速、EasyTier peer 延迟、macOS 电池与内存压力、Windows/Linux NVIDIA GPU（`nvidia-smi` 利用率 / 显存 / 温度 / 功耗）。
   - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线，支持磁盘告急 / GPU 高温 / Agent 等待确认 / 跨机审批推送到 [ntfy](https://ntfy.sh/)。
-- **零侵入桥接 Herdr + 手机端实时切入终端**
-  - 自动聚合多台机器上由 [Herdr](https://herdr.dev/) 托管的 `claude` / `codex` 等 Agent 会话，完整保留你在 Herdr 里设置的 Workspace 名称与编号。
-  - **实时 PTY 切入（macOS / Linux）**：离线内嵌 `xterm.js`，经 WebSocket 直连 `herdr agent attach`，关闭弹窗自动安全 detach，绝不影响后台运行中的 Agent。
-  - **真彩色 ANSI 快照模式（全平台，Windows 自动启用）**：完整支持 16/256/24-bit RGB 颜色、`当前屏幕 / 滚动历史` 切换、手机快捷按键栏（`Enter / 方向键 / Tab / Esc / Ctrl+C`）及 `send-text` 直发输入。
+- **零侵入桥接 Herdr 与 `tmux` + 手机端实时切入终端**
+  - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），自动识别 `claude` / `codex` / `opencode` / `aider` / `gemini` 等编程 Agent 与普通 shell，完整保留 Workspace / Session 名称。
+  - **实时 PTY 切入（macOS / Linux）**：离线内嵌 `xterm.js`，经 WebSocket 直连 `herdr agent attach --takeover` 或 `tmux attach-session`，支持手机划屏 / 触控板滚轮翻历史与一键 `⇞/⇟` 翻页，关闭弹窗安全 detach 绝不影响后台 Agent。
+  - **真彩色 ANSI 快照模式（全平台，Windows 自动启用）**：默认 400 行 `History` 历史回溯，完整支持 16/256/24-bit RGB 颜色、手机快捷按键栏与 `send-text` 直发输入。
   - **离线内嵌全套终端符号字体**：内置 `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` 并在初始化前强制预加载，手机与桌面浏览器零方块乱码。
 - **显式 Opt-In 三层记忆隔离与共享**
   - **绝不扫描或上传**设备原有的 `~/.claude/projects/.../memory/`。
