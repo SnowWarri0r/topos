@@ -69,7 +69,7 @@ go run ./cmd/topos --demo
   - 实时采集 CPU、负载、内存/Swap、磁盘余量、实时网速、EasyTier peer 延迟、macOS 电池与内存压力、Windows/Linux NVIDIA GPU（`nvidia-smi` 利用率 / 显存 / 温度 / 功耗）。
   - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线，支持磁盘告急 / GPU 高温 / Agent 等待确认 / 跨机审批推送到 [ntfy](https://ntfy.sh/)。
 - **零侵入桥接 Herdr 与 `tmux` + 手机端实时切入终端**
-  - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），自动识别 `claude` / `codex` / `opencode` / `aider` / `gemini` 等编程 Agent 与普通 shell，完整保留 Workspace / Session 名称。
+  - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），自动识别 `claude` / `codex` / `agy`（Antigravity CLI）/ `opencode` / `aider` / `gemini` 等编程 Agent 与普通 shell，完整保留 Workspace / Session 名称。
   - **实时 PTY 切入（macOS / Linux）**：离线内嵌 `xterm.js`，经 WebSocket 直连 `herdr agent attach --takeover` 或 `tmux attach-session`，支持手机划屏 / 触控板滚轮翻历史与一键 `⇞/⇟` 翻页，关闭弹窗安全 detach 绝不影响后台 Agent。
   - **真彩色 ANSI 快照模式（全平台，Windows 自动启用）**：默认 400 行 `History` 历史回溯，完整支持 16/256/24-bit RGB 颜色、手机快捷按键栏与 `send-text` 直发输入。
   - **离线内嵌全套终端符号字体**：内置 `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` 并在初始化前强制预加载，手机与桌面浏览器零方块乱码。
@@ -126,7 +126,7 @@ export TOPOS_TOKEN="<同上口令>"
 
 手机或电脑连上私有内网后，浏览器访问 `http://10.100.0.1:9400` 即可使用（iOS Safari / Android Chrome 可「添加到主屏幕」作为独立 PWA）。
 
-### 3. 接入 Claude Code / Codex / Antigravity MCP
+### 3. 接入 Claude Code / Codex / Antigravity CLI (`agy`) MCP
 
 ```bash
 # Claude Code
@@ -134,6 +134,19 @@ claude mcp add -s user topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.
 
 # Codex
 codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --node home-mac
+```
+
+**Antigravity CLI (`agy`)** — 写入 `~/.gemini/config/mcp_config.json`：
+
+```json
+{
+  "mcpServers": {
+    "topos": {
+      "command": "/usr/local/bin/toposd",
+      "args": ["mcp", "--hub", "http://10.100.0.1:9400", "--node", "home-mac"]
+    }
+  }
+}
 ```
 
 完整 CLI 参数说明请参阅英文版 [README.md](README.md#cli-reference)。

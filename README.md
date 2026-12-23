@@ -71,7 +71,7 @@ go run ./cmd/topos --demo
 | --- | --- |
 | **Private-Mesh First** | Binds strictly to your private mesh IP (e.g. `10.100.0.1:9400`). No public ports, no third-party relay or cloud accounts. |
 | **Live Hardware Telemetry** | Streams CPU, load, RAM/Swap, disk free space, network Rx/Tx, EasyTier peer latency, macOS battery/pressure, and NVIDIA GPU (`nvidia-smi` util, VRAM, temp, power) with 7-day SQLite history & `ntfy` alerts. |
-| **Zero-Intrusion Herdr &amp; `tmux` Bridge** | Auto-detects [Herdr](https://herdr.dev/) and/or **`tmux`** (`--backend auto\|herdr\|tmux\|none`). Aggregates `claude`, `codex`, `opencode`, `aider`, `gemini`, and shell panes with exact session/workspace labels. |
+| **Zero-Intrusion Herdr &amp; `tmux` Bridge** | Auto-detects [Herdr](https://herdr.dev/) and/or **`tmux`** (`--backend auto\|herdr\|tmux\|none`). Aggregates `claude`, `codex`, `agy` (Antigravity CLI), `opencode`, `aider`, `gemini`, and shell panes with exact session/workspace labels. |
 | **Interactive Mobile & Web PTY** | Built-in offline `xterm.js` attached directly to live Herdr or `tmux` panes over WebSocket, plus 24-bit ANSI scrollback snapshot mode, touch/trackpad scrollback, and mobile quick keys (`⇞/⇟ / Enter / Arrows / Tab / Esc / Ctrl+C`). |
 | **Strict Opt-In 3-Scope Memory** | Never touches `~/.claude/projects/.../memory/`. Separates `local/` (device-only), `projects/<name>/` (per-device whitelist ACL), and `shared/` (explicit global). |
 | **Guarded Agent-to-Agent MCP** | Built-in `toposd mcp` stdio server lets agents inspect fleet load, share scoped memory, and dispatch tasks across machines — protected by a `max_hops` circuit breaker and mobile approval gate for sensitive devices. |
@@ -114,7 +114,7 @@ flowchart TB
 - Automatic edge-triggered **[ntfy](https://ntfy.sh/)** push alerts (with cooldown) when disk drops below threshold, GPU overheats, an agent enters `blocked` waiting for input, or a protected device receives a cross-machine agent call.
 
 ### 2. Multi-Machine Agent Terminals (`Herdr` + `tmux` · `Live PTY` + `ANSI Snapshot`)
-- **Works with Herdr, `tmux`, or both simultaneously** (`--backend auto`): automatically merges `herdr` workspaces/tabs and `tmux` sessions/windows, auto-classifying `claude`, `codex`, `opencode`, `aider`, `gemini`, `goose`, and regular shell panes.
+- **Works with Herdr, `tmux`, or both simultaneously** (`--backend auto`): automatically merges `herdr` workspaces/tabs and `tmux` sessions/windows, auto-classifying `claude`, `codex`, `agy` (Antigravity CLI), `opencode`, `aider`, `gemini`, `goose`, and regular shell panes.
 - **Live PTY Mode** (macOS / Linux): Connects `xterm.js` over WebSocket directly to `herdr agent attach --takeover` or `tmux attach-session` via `creack/pty`. Closing the modal cleanly detaches without touching the underlying agent.
 - **Mobile & Trackpad Scrollback**: Translates vertical phone swipes and high-resolution trackpad scrolling into SGR mouse-wheel sequences for alternate-screen TUIs, plus one-tap `⇞ Up` / `⇟ Dn` page keys.
 - **ANSI Snapshot Mode** (all OS, auto-selected on Windows): Full 16/256/24-bit RGB ANSI renderer defaulting to 400-line `History` scrollback, selectable text, mobile quick-keys, and raw text injection so even busy (`working`) sessions accept input.
@@ -130,8 +130,8 @@ Topos **never scans or uploads** existing agent memory directories (`~/.claude/p
 | **`shared`** | `~/mesh-memory/shared/` | Synced across all stations & mobile PWA | Universal preferences, cross-device scratch notes |
 
 ### 4. Guarded Agent-to-Agent Collaboration (`toposd mcp`)
-Expose 5 MCP tools to Claude Code, Codex, or Antigravity CLI via `toposd mcp`:
-- `topos_fleet_status` — inspect all devices' live CPU/RAM/Disk/GPU and online Herdr sessions
+Expose 5 MCP tools to **Claude Code**, **Codex**, and **Antigravity CLI (`agy`)** via `toposd mcp`:
+- `topos_fleet_status` — inspect all devices' live CPU/RAM/Disk/GPU and online Herdr / `tmux` sessions
 - `topos_agent_read` — read recent output from any agent pane across the mesh
 - `topos_ask_agent` — dispatch a message/task to an agent on another device
 - `topos_memory_search` / `topos_memory_write` — query and write scoped memories while honoring Project ACLs
@@ -200,7 +200,7 @@ claude mcp add -s user topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.
 codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --node home-mac
 ```
 
-**Generic `mcp_config.json`**
+**Antigravity CLI (`agy`) & Generic `mcp_config.json`** (`~/.gemini/config/mcp_config.json`)
 ```json
 {
   "mcpServers": {
