@@ -78,6 +78,7 @@ const I18N = {
     xtermFail: "xterm unavailable, switched to ANSI snapshot",
     ptyClosed: "PTY detached, switched to snapshot",
     ptyErr: "PTY connection failed, switched to snapshot",
+    ptyReconnecting: "Live PTY disconnected — reconnecting...",
     readErr: "Read failed: ",
     noOutput: "(no output)",
     uploadingImg: "Uploading image to remote machine...",
@@ -165,6 +166,7 @@ const I18N = {
     xtermFail: "xterm 加载失败，已切到彩色快照",
     ptyClosed: "PTY 已断开，切回快照",
     ptyErr: "PTY 连接失败，切回快照",
+    ptyReconnecting: "实时终端连接中断，正在自动重连...",
     readErr: "读取失败: ",
     noOutput: "(无输出)",
     uploadingImg: "正在上传图片到目标机器...",
@@ -199,6 +201,8 @@ const state = {
   fitAddon: null,
   termWS: null,
   termCleanup: null,
+  ptyRetryTimer: null,
+  ptyRetries: 0,
   resizeObserver: null,
   sseConnected: false,
 };
@@ -802,13 +806,38 @@ function ansiToHtml(raw) {
 }
 
 function teardownPTY() {
+  clearTimeout(state.ptyRetryTimer);
+  state.ptyRetryTimer = null;
   if (state.termCleanup) { try { state.termCleanup(); } catch {} state.termCleanup = null; }
   if (state.resizeObserver) { state.resizeObserver.disconnect(); state.resizeObserver = null; }
-  if (state.termWS) { try { state.termWS.close(); } catch {} state.termWS = null; }
+  if (state.termWS) {
+    state.termWS._intentional = true;
+    try { state.termWS.close(); } catch {}
+    state.termWS = null;
+  }
   if (state.xterm) { try { state.xterm.dispose(); } catch {} state.xterm = null; }
   state.fitAddon = null;
   const host = $("#m-xterm");
   if (host) host.innerHTML = "";
+}
+
+function schedulePTYReconnect(node, pane) {
+  if (!state.activeAgent || state.agentMode !== "pty") return;
+  if (state.activeAgent.node !== node || state.activeAgent.pane !== pane) return;
+  if (state.ptyRetries >= 5) {
+    setUploadStatus("");
+    setAgentMode("snap", t("ptyErr"));
+    return;
+  }
+  state.ptyRetries += 1;
+  const delay = Math.min(4000, 800 * state.ptyRetries);
+  setUploadStatus(t("ptyReconnecting"), false);
+  clearTimeout(state.ptyRetryTimer);
+  state.ptyRetryTimer = setTimeout(() => {
+    if (state.activeAgent && state.agentMode === "pty" && state.activeAgent.node === node && state.activeAgent.pane === pane) {
+      startPTY(node, pane, true);
+    }
+  }, delay);
 }
 
 function sendPTYWheel(dir, ticks = 1, col = 10, row = 10) {
@@ -873,8 +902,9 @@ function ensureTerminalFonts() {
   return fontsLoadedPromise;
 }
 
-async function startPTY(node, pane) {
+async function startPTY(node, pane, isRetry = false) {
   teardownPTY();
+  if (!isRetry) state.ptyRetries = 0;
   if (!window.Terminal || !window.FitAddon) {
     setAgentMode("snap", t("xtermFail"));
     return;
@@ -937,6 +967,8 @@ async function startPTY(node, pane) {
     });
 
     ws.onopen = () => {
+      state.ptyRetries = 0;
+      if ($("#m-upload-status")?.textContent === t("ptyReconnecting")) setUploadStatus("");
       term.focus();
       ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
     };
@@ -950,16 +982,28 @@ async function startPTY(node, pane) {
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
           term.write(bytes);
         } else if (msg.type === "closed") {
+          ws._intentional = true;
           if (state.activeAgent && state.agentMode === "pty") {
-            setAgentMode("snap", msg.reason || t("ptyClosed"));
+            const reason = String(msg.reason || "");
+            // Reconnect automatically on transient detach; fall back to snapshot only if unsupported (e.g. Windows)
+            if (/windows|conpty|not available|unsupported/i.test(reason)) {
+              setAgentMode("snap", reason || t("ptyClosed"));
+            } else {
+              schedulePTYReconnect(node, pane);
+            }
           }
         }
       } catch {}
     };
 
     ws.onerror = () => {
+      // Let onclose drive auto-reconnect cleanly
+    };
+
+    ws.onclose = () => {
+      if (ws._intentional) return;
       if (state.activeAgent && state.agentMode === "pty") {
-        setAgentMode("snap", t("ptyErr"));
+        schedulePTYReconnect(node, pane);
       }
     };
 
@@ -1232,9 +1276,19 @@ $("#m-prompt-form").onsubmit = async (e) => {
   if (!text.trim()) return;
   inp.value = "";
   setUploadStatus("");
-  if (state.agentMode === "pty" && state.termWS && state.termWS.readyState === WebSocket.OPEN) {
-    state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
-    if (state.xterm) state.xterm.focus();
+  if (state.agentMode === "pty") {
+    if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+      state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
+      if (state.xterm) state.xterm.focus();
+      return;
+    }
+    // WS dropped (e.g. after mobile photo picker): deliver via HTTP immediately AND restore Live PTY
+    const { node, pane } = state.activeAgent;
+    await api(`/api/agents/${encodeURIComponent(node)}/prompt`, {
+      method: "POST",
+      body: JSON.stringify({ target: pane, text, raw: true }),
+    });
+    startPTY(node, pane);
     return;
   }
   await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/prompt`, {
@@ -1242,6 +1296,15 @@ $("#m-prompt-form").onsubmit = async (e) => {
     body: JSON.stringify({ target: state.activeAgent.pane, text, raw: true }),
   });
 };
+
+// Automatically restore Live PTY when returning from mobile photo picker or background tab
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (!state.activeAgent || state.agentMode !== "pty") return;
+  if (!state.termWS || state.termWS.readyState === WebSocket.CLOSED || state.termWS.readyState === WebSocket.CLOSING) {
+    startPTY(state.activeAgent.node, state.activeAgent.pane);
+  }
+});
 
 $("#auth-form").onsubmit = async (e) => {
   e.preventDefault();
