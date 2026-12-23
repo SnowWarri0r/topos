@@ -689,21 +689,25 @@ function ansi256Color(n) {
 function ansiToHtml(raw) {
   const cleaned = String(raw || "")
     .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
-    .replace(/\x1b\[[0-9;?]*[A-LN-Za-z]/g, "")
+    .replace(/\x1b\[[0-9;?]*[A-Za-ln-z]/g, "")
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "");
-  const parts = cleaned.split(/(\x1b\[[0-9;]*m)/g);
-  let fg = null, bg = null, bold = false, dim = false;
+  const parts = cleaned.split(/(\x1b\[[0-9;:]*m)/g);
+  let fg = null, bg = null, bold = false, dim = false, italic = false, underline = false;
   let out = "";
   for (const part of parts) {
     if (part.startsWith("\x1b[") && part.endsWith("m")) {
-      const codes = part.slice(2, -1).split(";").map((x) => (x === "" ? 0 : Number(x)));
+      const codes = part.slice(2, -1).replace(/:/g, ";").split(";").map((x) => (x === "" ? 0 : Number(x)));
       for (let i = 0; i < codes.length; i++) {
         const c = codes[i];
-        if (c === 0) { fg = null; bg = null; bold = false; dim = false; }
+        if (c === 0) { fg = null; bg = null; bold = false; dim = false; italic = false; underline = false; }
         else if (c === 1) bold = true;
         else if (c === 2) dim = true;
+        else if (c === 3) italic = true;
+        else if (c === 4) underline = true;
         else if (c === 22) { bold = false; dim = false; }
+        else if (c === 23) italic = false;
+        else if (c === 24) underline = false;
         else if (c >= 30 && c <= 37) fg = ANSI_16[c - 30];
         else if (c >= 90 && c <= 97) fg = ANSI_16[c - 90 + 8];
         else if (c === 39) fg = null;
@@ -723,6 +727,8 @@ function ansiToHtml(raw) {
     if (bg) styles.push(`background:${bg}`);
     if (bold) styles.push("font-weight:700");
     if (dim) styles.push("opacity:0.65");
+    if (italic) styles.push("font-style:italic");
+    if (underline) styles.push("text-decoration:underline");
     out += styles.length ? `<span style="${styles.join(";")}">${esc(part)}</span>` : esc(part);
   }
   return out;
