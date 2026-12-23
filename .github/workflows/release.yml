@@ -27,10 +27,12 @@ jobs:
         run: |
           mkdir -p dist
           for pair in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
-            GOOS="${pair%/*}" GOARCH="${pair#*/}" CGO_ENABLED=0 \
-              go build -trimpath -ldflags="-s -w" -o "dist/topos-${GOOS}-${GOARCH}" ./cmd/topos
-            GOOS="${pair%/*}" GOARCH="${pair#*/}" CGO_ENABLED=0 \
-              go build -trimpath -ldflags="-s -w" -o "dist/toposd-${GOOS}-${GOARCH}" ./cmd/toposd
+            os="${pair%/*}"
+            arch="${pair#*/}"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 \
+              go build -trimpath -ldflags="-s -w" -o "dist/topos-${os}-${arch}" ./cmd/topos
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 \
+              go build -trimpath -ldflags="-s -w" -o "dist/toposd-${os}-${arch}" ./cmd/toposd
           done
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
             go build -trimpath -ldflags="-s -w" -o dist/toposd-windows-amd64.exe ./cmd/toposd
