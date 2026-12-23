@@ -815,7 +815,7 @@ function sendPTYWheel(dir, ticks = 1, col = 10, row = 10) {
   const term = state.xterm;
   const ws = state.termWS;
   if (!term) return;
-  const count = Math.max(1, Math.min(12, Math.round(ticks)));
+  const count = Math.max(1, Math.min(80, Math.round(ticks)));
   const isAlt = term.buffer?.active?.type === "alternate";
   if (isAlt && ws && ws.readyState === WebSocket.OPEN) {
     const code = dir < 0 ? 64 : 65; // SGR 64=wheel up, 65=wheel down
@@ -1179,7 +1179,24 @@ document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
   btn.onclick = async () => {
     if (!state.activeAgent) return;
     if (btn.dataset.scroll) {
-      const dir = btn.dataset.scroll === "up" ? -1 : 1;
+      const mode = btn.dataset.scroll;
+      if (mode === "bottom") {
+        if (state.agentMode === "pty") {
+          const midC = Math.max(2, Math.floor((state.xterm?.cols || 80) / 2));
+          const midR = Math.max(2, Math.floor((state.xterm?.rows || 24) / 2));
+          if (state.xterm?.buffer?.active?.type === "alternate") {
+            sendPTYWheel(1, 60, midC, midR);
+          } else if (state.xterm) {
+            state.xterm.scrollToBottom();
+          }
+          if (state.xterm) state.xterm.focus();
+        } else {
+          const el = $("#m-term-out");
+          if (el) el.scrollTop = el.scrollHeight;
+        }
+        return;
+      }
+      const dir = mode === "up" ? -1 : 1;
       if (state.agentMode === "pty") {
         const midC = Math.max(2, Math.floor((state.xterm?.cols || 80) / 2));
         const midR = Math.max(2, Math.floor((state.xterm?.rows || 24) / 2));
