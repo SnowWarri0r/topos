@@ -26,6 +26,44 @@
 
 Both the Hub (`topos`) and node daemon (`toposd`) compile to small, static, single Go binaries (`CGO_ENABLED=0`) with an embedded mobile-first PWA (`EN / 中文`).
 
+<p align="center">
+  <img src="docs/screenshots/fleet-dashboard.png" alt="Topos Fleet Dashboard" width="920" />
+</p>
+
+## Try It in 10 Seconds
+
+No mesh network, GPU, or Herdr setup required — launch the built-in standalone demo mode with 3 simulated devices, 6-hour sparklines, interactive PTY terminals, scoped memory ACLs, and a live cross-device approval flow:
+
+```bash
+git clone https://github.com/SnowWarri0r/topos.git && cd topos
+go run ./cmd/topos --demo
+# Open http://127.0.0.1:9400 in your browser
+```
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Live PTY Terminal &amp; Mobile Quick Keys</strong><br/>
+      <sub>Offline <code>xterm.js</code> + bundled Nerd Font &amp; Noto Symbols — zero tofu boxes.</sub><br/><br/>
+      <img src="docs/screenshots/live-terminal.png" alt="Topos Live PTY Terminal" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>Guarded Cross-Device Talk &amp; Approval Gate</strong><br/>
+      <sub>Protected nodes pause incoming cross-machine calls for manual mobile approval.</sub><br/><br/>
+      <img src="docs/screenshots/agent-talk.png" alt="Topos Agent Talk & Approval Gate" />
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <strong>Opt-In 3-Scope Memory &amp; Project Device Whitelist</strong><br/>
+      <sub>Share project notes strictly between whitelisted devices while isolating work machines.</sub><br/><br/>
+      <img src="docs/screenshots/scoped-memory.png" alt="Topos Scoped Memory & Project ACL" width="820" />
+    </td>
+  </tr>
+</table>
+
 ## Why Topos?
 
 | Capability | How Topos Does It |
@@ -184,6 +222,7 @@ codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --
 | `--ntfy-token` | `$TOPOS_NTFY_TOKEN` | Optional ntfy Bearer token |
 | `--min-disk-gb` | `15` | Low disk alert threshold (GB) |
 | `--max-gpu-temp` | `85` | High GPU temperature alert threshold (°C) |
+| `--demo` | `false` | Launch standalone demo mode (3 simulated nodes, 6h history, interactive PTY & approval gate) |
 
 ### `toposd` (Station & MCP)
 

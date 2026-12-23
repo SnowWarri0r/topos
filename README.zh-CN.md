@@ -24,6 +24,44 @@
 
 **Topos** 运行在你自己的加密虚拟局域网（如 [EasyTier](https://easytier.cn/)、Tailscale 或 WireGuard）内，把多台电脑与手机浏览器整合成一套轻量自托管控制台：**公网零端口暴露**、**零第三方云控**、**单二进制免依赖**（内嵌移动端优先 PWA，支持右上角一键切换 `EN / 中文`）。
 
+<p align="center">
+  <img src="docs/screenshots/fleet-dashboard.png" alt="Topos Fleet 硬件监控面板" width="920" />
+</p>
+
+## 10 秒本地体验（`--demo`）
+
+无需配置内网、显卡或 Herdr，一条命令即可启动内置模拟集群（3 台虚拟节点、6 小时趋势曲线、实时交互 PTY 终端、项目白名单隔离与跨机审批流）：
+
+```bash
+git clone https://github.com/SnowWarri0r/topos.git && cd topos
+go run ./cmd/topos --demo
+# 浏览器打开 http://127.0.0.1:9400
+```
+
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>实时 PTY 终端 + 手机快捷按键栏</strong><br/>
+      <sub>离线内嵌 <code>xterm.js</code> 与 Nerd Font / Noto 符号字体，零方块乱码。</sub><br/><br/>
+      <img src="docs/screenshots/live-terminal.png" alt="Topos 实时 PTY 终端" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>跨机 Agent 协作 + 受保护节点审批闸门</strong><br/>
+      <sub>发往受保护节点（如工作电脑）的跨机请求自动挂起，人工批准才放行。</sub><br/><br/>
+      <img src="docs/screenshots/agent-talk.png" alt="Topos 跨机审批流" />
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <strong>显式三层记忆隔离 + 项目设备白名单（ACL）</strong><br/>
+      <sub>仅在白名单设备之间同步项目笔记，彻底隔离其他设备。</sub><br/><br/>
+      <img src="docs/screenshots/scoped-memory.png" alt="Topos 三层记忆隔离" width="820" />
+    </td>
+  </tr>
+</table>
+
 ## 核心特性
 
 - **Fleet 硬件监控与告警**

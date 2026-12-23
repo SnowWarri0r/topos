@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ type Config struct {
 	DBPath        string
 	ApprovalNodes []string // nodes requiring manual approval for incoming cross-machine agent talk (e.g. ["work-laptop"])
 	Alert         AlertConfig
+	Demo          bool // run with simulated fleet, history, terminal, and scoped memory
 }
 
 type stationConn struct {
@@ -70,6 +72,7 @@ type Server struct {
 	sseMu         sync.Mutex
 	sseClients    map[chan string]struct{}
 	upgrader      websocket.Upgrader
+	demo          *demoEngine
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -108,7 +111,9 @@ func NewServer(cfg Config) (*Server, error) {
 			CheckOrigin: func(r *http.Request) bool { return true },
 		},
 	}
-	if persisted, err := db.LoadNodes(); err == nil {
+	if cfg.Demo {
+		s.initDemo(cfg.DBPath)
+	} else if persisted, err := db.LoadNodes(); err == nil {
 		for name, info := range persisted {
 			s.nodes[name] = &nodeState{
 				Hello:    info.Hello,
@@ -117,13 +122,25 @@ func NewServer(cfg Config) (*Server, error) {
 			}
 		}
 	}
-	// Seed sensible default project ACL if none exists yet
 	go s.maintenanceLoop()
 	return s, nil
 }
 
 func (s *Server) Close() error {
-	return s.db.Close()
+	if s.demo != nil {
+		select {
+		case <-s.demo.stopCh:
+		default:
+			close(s.demo.stopCh)
+		}
+	}
+	err := s.db.Close()
+	if s.demo != nil && s.demo.tempDBPath != "" {
+		_ = os.Remove(s.demo.tempDBPath)
+		_ = os.Remove(s.demo.tempDBPath + "-wal")
+		_ = os.Remove(s.demo.tempDBPath + "-shm")
+	}
+	return err
 }
 
 func (s *Server) maintenanceLoop() {
@@ -464,6 +481,11 @@ func (s *Server) handleTermWS(w http.ResponseWriter, r *http.Request) {
 		rows = 30
 	}
 
+	if s.demo != nil {
+		s.handleDemoTermWS(w, r, nodeName, target)
+		return
+	}
+
 	s.mu.RLock()
 	st, ok := s.nodes[nodeName]
 	var sc *stationConn
@@ -569,6 +591,9 @@ func (s *Server) handleTermWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) callStation(ctx context.Context, nodeName, method string, payload any) (json.RawMessage, error) {
+	if s.demo != nil {
+		return s.handleDemoRPC(nodeName, method, payload)
+	}
 	s.mu.RLock()
 	st, ok := s.nodes[nodeName]
 	var sc *stationConn
@@ -664,6 +689,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"nodes":          list,
 		"approval_nodes": s.cfg.ApprovalNodes,
+		"demo":           s.demo != nil,
 		"server_time":    time.Now().UTC(),
 	})
 }

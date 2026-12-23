@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -25,6 +26,7 @@ func main() {
 	ntfyToken := flag.String("ntfy-token", os.Getenv("TOPOS_NTFY_TOKEN"), "ntfy Bearer token")
 	minDiskGB := flag.Float64("min-disk-gb", 15, "Low disk alert threshold in GB")
 	maxGPUTemp := flag.Float64("max-gpu-temp", 85, "GPU temperature alert threshold in C")
+	demo := flag.Bool("demo", false, "Run standalone demo mode with simulated fleet, metrics, terminal, and approval flow")
 	flag.Parse()
 
 	var appList []string
@@ -40,12 +42,26 @@ func main() {
 		}
 	}
 
+	effectiveDB := *dbPath
+	effectiveToken := *token
+	if *demo {
+		effectiveDB = filepath.Join(os.TempDir(), fmt.Sprintf("topos-demo-%d.db", os.Getpid()))
+		effectiveToken = ""
+		if len(trustList) == 0 {
+			trustList = []string{"127.0.0.0/8", "::1/128"}
+		}
+		if len(appList) == 0 {
+			appList = []string{"work-laptop"}
+		}
+	}
+
 	srv, err := hub.NewServer(hub.Config{
 		ListenAddr:    *listen,
-		Token:         *token,
+		Token:         effectiveToken,
 		UITrustCIDRs:  trustList,
-		DBPath:        *dbPath,
+		DBPath:        effectiveDB,
 		ApprovalNodes: appList,
+		Demo:          *demo,
 		Alert: hub.AlertConfig{
 			NtfyURL:       *ntfyURL,
 			NtfyToken:     *ntfyToken,
@@ -64,7 +80,11 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	log.Printf("[topos] Hub listening on http://%s (db=%s, approval_nodes=%v)", *listen, *dbPath, appList)
+	if *demo {
+		log.Printf("[topos] DEMO MODE — open http://%s (simulated 3-node mesh, 6h history, live PTY, approval gate)", *listen)
+	} else {
+		log.Printf("[topos] Hub listening on http://%s (db=%s, approval_nodes=%v)", *listen, effectiveDB, appList)
+	}
 	if err := httpSrv.ListenAndServe(); err != nil {
 		log.Fatalf("[topos] server exited: %v", err)
 	}
