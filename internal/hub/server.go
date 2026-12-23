@@ -504,17 +504,24 @@ func (s *Server) handleTermWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.Close()
 
+	termCtx, termCancel := context.WithCancel(r.Context())
+	defer termCancel()
+
 	sid := randID()
 	sink := make(chan proto.WSMessage, 128)
 	s.termMu.Lock()
 	s.termSinks[sid] = sink
 	s.termMu.Unlock()
+	closeStationTerm := sync.OnceFunc(func() {
+		raw, _ := json.Marshal(proto.TermClose{SessionID: sid})
+		_ = sc.Send(proto.WSMessage{Type: "term_close", Payload: raw})
+	})
 	defer func() {
+		termCancel()
+		closeStationTerm()
 		s.termMu.Lock()
 		delete(s.termSinks, sid)
 		s.termMu.Unlock()
-		raw, _ := json.Marshal(proto.TermClose{SessionID: sid})
-		_ = sc.Send(proto.WSMessage{Type: "term_close", Payload: raw})
 	}()
 
 	openRaw, _ := json.Marshal(proto.TermOpen{
@@ -555,7 +562,7 @@ func (s *Server) handleTermWS(w http.ResponseWriter, r *http.Request) {
 					_ = writeClient(map[string]string{"type": "closed", "reason": tc.Reason})
 					return
 				}
-			case <-r.Context().Done():
+			case <-termCtx.Done():
 				return
 			}
 		}
@@ -579,7 +586,7 @@ func (s *Server) handleTermWS(w http.ResponseWriter, r *http.Request) {
 					DataB64:   base64.StdEncoding.EncodeToString([]byte(in.Data)),
 				})
 				if err := sc.Send(proto.WSMessage{Type: "term_in", Payload: raw}); err != nil {
-					return
+					break
 				}
 			}
 		case "resize":
@@ -587,6 +594,8 @@ func (s *Server) handleTermWS(w http.ResponseWriter, r *http.Request) {
 			_ = sc.Send(proto.WSMessage{Type: "term_resize", Payload: raw})
 		}
 	}
+	termCancel()
+	closeStationTerm()
 	<-done
 }
 

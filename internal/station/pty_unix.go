@@ -17,6 +17,7 @@ import (
 
 type ptySession struct {
 	id     string
+	target string
 	cmd    *exec.Cmd
 	ptmx   *os.File
 	closeO sync.Once
@@ -52,7 +53,21 @@ func (d *Daemon) openPTYSession(req proto.TermOpen, send func(proto.WSMessage) e
 		rows = 30
 	}
 
-	cmd := exec.Command(d.herdr.BinPath(), "agent", "attach", req.Target)
+	// Clean up any stale local PTY session targeting the same pane before re-attaching
+	d.ptyMu.Lock()
+	var stale []*ptySession
+	for id, old := range d.ptySessions {
+		if old.target == req.Target {
+			stale = append(stale, old)
+			delete(d.ptySessions, id)
+		}
+	}
+	d.ptyMu.Unlock()
+	for _, old := range stale {
+		old.Close()
+	}
+
+	cmd := exec.Command(d.herdr.BinPath(), "agent", "attach", req.Target, "--takeover")
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: rows, Cols: cols})
 	if err != nil {
@@ -60,7 +75,7 @@ func (d *Daemon) openPTYSession(req proto.TermOpen, send func(proto.WSMessage) e
 		return
 	}
 
-	sess := &ptySession{id: req.SessionID, cmd: cmd, ptmx: ptmx}
+	sess := &ptySession{id: req.SessionID, target: req.Target, cmd: cmd, ptmx: ptmx}
 	d.ptyMu.Lock()
 	if old, ok := d.ptySessions[req.SessionID]; ok {
 		old.Close()
