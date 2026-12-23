@@ -1014,7 +1014,8 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"message": msg})
 		return
 	}
-	go s.executeTalk(context.Background(), &msg, true)
+	msgCopy := msg
+	go s.executeTalk(context.Background(), &msgCopy, true)
 	writeJSON(w, 202, map[string]any{"message": msg})
 }
 
@@ -1051,7 +1052,8 @@ func (s *Server) handleTalkAction(w http.ResponseWriter, r *http.Request) {
 		msg.UpdatedAt = time.Now().UTC()
 		_ = s.db.UpsertTalkMessage(*msg)
 		s.broadcastSSE("talk")
-		go s.executeTalk(context.Background(), msg, true)
+		msgCopy := *msg
+		go s.executeTalk(context.Background(), &msgCopy, true)
 		writeJSON(w, 200, map[string]any{"message": msg})
 	default:
 		writeJSON(w, 404, map[string]string{"error": "unknown action"})

@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml"><img src="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-60a5fa?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/go-1.24%2B-34d399?style=flat-square" alt="Go 1.24+" />
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20PWA-a78bfa?style=flat-square" alt="Platforms" />
@@ -90,9 +91,12 @@ go run ./cmd/topos --demo
 git clone https://github.com/SnowWarri0r/topos.git
 cd topos
 
+make test         # 运行 go vet、带竞态检测的单元测试与前端语法检查
 make build        # 编译本机版本 -> ./bin/topos 与 ./bin/toposd
 make build-all    # 交叉编译 darwin/arm64, linux/amd64, windows/amd64
 ```
+
+开机自启服务模板（Linux `systemd`、macOS `launchd`、Windows 计划任务脚本）见 [deploy/README.md](deploy/README.md)。推送 `v*` tag 时会自动通过 GitHub Actions 发布三端静态二进制与 `SHA256SUMS.txt`。
 
 ### 1. 在私有内网节点启动 Hub
 

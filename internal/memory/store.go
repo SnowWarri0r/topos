@@ -55,10 +55,10 @@ func (s *Store) docPath(scope, project, id string) (string, error) {
 	case "shared":
 		return filepath.Join(s.root, "shared", id+".md"), nil
 	case "project":
-		proj := SanitizeID(project)
-		if proj == "" {
+		if strings.TrimSpace(project) == "" {
 			return "", fmt.Errorf("project name required for project scope")
 		}
+		proj := SanitizeID(project)
 		dir := filepath.Join(s.root, "projects", proj)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", err

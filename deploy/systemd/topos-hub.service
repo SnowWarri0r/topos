@@ -1,0 +1,22 @@
+[Unit]
+Description=Topos Mesh Hub (Private Mesh Only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Store TOPOS_TOKEN, TOPOS_NTFY_URL, TOPOS_NTFY_TOKEN in /etc/topos/hub.env (chmod 600)
+EnvironmentFile=-/etc/topos/hub.env
+ExecStart=/usr/local/bin/topos \
+  --listen 10.100.0.1:9400 \
+  --db /var/lib/topos/hub.db \
+  --ui-trust-cidrs 10.100.0.0/24 \
+  --approval-nodes work-laptop \
+  --min-disk-gb 15 \
+  --max-gpu-temp 85
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

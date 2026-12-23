@@ -1,6 +1,11 @@
-.PHONY: build build-all clean
+.PHONY: build build-all test clean
 
 BIN_DIR := bin
+
+test:
+	go vet ./...
+	go test -race -count=1 ./...
+	node --check internal/hub/dist/app.js
 
 build:
 	@mkdir -p $(BIN_DIR)

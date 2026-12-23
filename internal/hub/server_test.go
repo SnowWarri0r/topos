@@ -1,0 +1,177 @@
+package hub
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/SnowWarri0r/topos/internal/proto"
+)
+
+func newTestDemoServer(t *testing.T, token string, trustCIDRs []string) *Server {
+	t.Helper()
+	srv, err := NewServer(Config{
+		ListenAddr:    "127.0.0.1:0",
+		Token:         token,
+		UITrustCIDRs:  trustCIDRs,
+		DBPath:        filepath.Join(t.TempDir(), "hub.db"),
+		ApprovalNodes: []string{"work-laptop"},
+		Demo:          true,
+	})
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	return srv
+}
+
+func TestServerAuthCIDRAndToken(t *testing.T) {
+	srv := newTestDemoServer(t, "secret-token-123", []string{"10.100.0.0/24"})
+	h := srv.Routes()
+
+	// 1. Untrusted IP without token -> 401
+	req := httptest.NewRequest(http.MethodGet, "/api/fleet", nil)
+	req.RemoteAddr = "203.0.113.5:54321"
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for untrusted IP without token, got %d", rr.Code)
+	}
+
+	// 2. Untrusted IP with valid Bearer token -> 200
+	req2 := httptest.NewRequest(http.MethodGet, "/api/fleet", nil)
+	req2.RemoteAddr = "203.0.113.5:54321"
+	req2.Header.Set("Authorization", "Bearer secret-token-123")
+	rr2 := httptest.NewRecorder()
+	h.ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusOK {
+		t.Fatalf("expected 200 with valid Bearer token, got %d", rr2.Code)
+	}
+
+	// 3. Trusted private mesh CIDR without token -> 200
+	req3 := httptest.NewRequest(http.MethodGet, "/api/fleet", nil)
+	req3.RemoteAddr = "10.100.0.42:54321"
+	rr3 := httptest.NewRecorder()
+	h.ServeHTTP(rr3, req3)
+	if rr3.Code != http.StatusOK {
+		t.Fatalf("expected 200 for trusted CIDR, got %d", rr3.Code)
+	}
+}
+
+func TestTalkMaxHopsCircuitBreaker(t *testing.T) {
+	srv := newTestDemoServer(t, "", nil)
+	h := srv.Routes()
+
+	body := `{"from_node":"studio-mac","from_agent":"claude","to_node":"gpu-rig","to_agent":"pane-201","content":"ping","hops":7,"max_hops":6}`
+	req := httptest.NewRequest(http.MethodPost, "/api/talk/send", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 when hops > max_hops, got %d (%s)", rr.Code, rr.Body.String())
+	}
+}
+
+func TestTalkApprovalGateAndStateTransitions(t *testing.T) {
+	srv := newTestDemoServer(t, "", nil)
+	h := srv.Routes()
+
+	// Agent-to-agent call targeting protected work-laptop must pause in pending_approval
+	sendBody := `{"from_node":"studio-mac","from_agent":"claude","to_node":"work-laptop","to_agent":"pane-301","content":"inspect metrics","hops":1}`
+	req := httptest.NewRequest(http.MethodPost, "/api/talk/send", bytes.NewBufferString(sendBody))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 pending_approval, got %d (%s)", rr.Code, rr.Body.String())
+	}
+	var resp struct {
+		Message proto.TalkMessage `json:"message"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode send resp: %v", err)
+	}
+	if resp.Message.Status != "pending_approval" {
+		t.Fatalf("expected status=pending_approval, got %q", resp.Message.Status)
+	}
+
+	// Deny transitions to denied
+	denyReq := httptest.NewRequest(http.MethodPost, "/api/talk/"+resp.Message.ID+"/deny", nil)
+	denyRR := httptest.NewRecorder()
+	h.ServeHTTP(denyRR, denyReq)
+	if denyRR.Code != http.StatusOK {
+		t.Fatalf("expected 200 on deny, got %d", denyRR.Code)
+	}
+
+	// Second deny on already-resolved message must return 409 Conflict
+	denyAgain := httptest.NewRequest(http.MethodPost, "/api/talk/"+resp.Message.ID+"/deny", nil)
+	denyAgainRR := httptest.NewRecorder()
+	h.ServeHTTP(denyAgainRR, denyAgain)
+	if denyAgainRR.Code != http.StatusConflict {
+		t.Fatalf("expected 409 on duplicate deny, got %d", denyAgainRR.Code)
+	}
+
+	// Send another and approve -> completes asynchronously via demo engine
+	req2 := httptest.NewRequest(http.MethodPost, "/api/talk/send", bytes.NewBufferString(sendBody))
+	rr2 := httptest.NewRecorder()
+	h.ServeHTTP(rr2, req2)
+	var resp2 struct {
+		Message proto.TalkMessage `json:"message"`
+	}
+	_ = json.Unmarshal(rr2.Body.Bytes(), &resp2)
+
+	appReq := httptest.NewRequest(http.MethodPost, "/api/talk/"+resp2.Message.ID+"/approve", nil)
+	appRR := httptest.NewRecorder()
+	h.ServeHTTP(appRR, appReq)
+	if appRR.Code != http.StatusOK {
+		t.Fatalf("expected 200 on approve, got %d", appRR.Code)
+	}
+
+	// Poll briefly for async demo execution to mark done
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		m, err := srv.db.GetTalkMessage(resp2.Message.ID)
+		if err == nil && m.Status == "done" && m.Reply != "" {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("approved talk message did not finish in demo mode")
+}
+
+func TestDemoModeEndpoints(t *testing.T) {
+	srv := newTestDemoServer(t, "", nil)
+	h := srv.Routes()
+
+	// Fleet returns 3 simulated online nodes
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/fleet", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("/api/fleet status=%d", rr.Code)
+	}
+	var fleet struct {
+		Demo  bool                   `json:"demo"`
+		Nodes []proto.NodeStatusView `json:"nodes"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &fleet); err != nil {
+		t.Fatal(err)
+	}
+	if !fleet.Demo || len(fleet.Nodes) != 3 {
+		t.Fatalf("expected demo=true and 3 nodes, got demo=%v len=%d", fleet.Demo, len(fleet.Nodes))
+	}
+
+	// Agent read returns simulated ANSI output
+	readReq := httptest.NewRequest(http.MethodPost, "/api/agents/studio-mac/read", bytes.NewBufferString(`{"target":"pane-101","lines":80,"source":"recent-unwrapped","format":"ansi"}`))
+	readRR := httptest.NewRecorder()
+	h.ServeHTTP(readRR, readReq)
+	if readRR.Code != http.StatusOK {
+		t.Fatalf("/api/agents/studio-mac/read status=%d", readRR.Code)
+	}
+	var readResp proto.AgentReadResp
+	if err := json.Unmarshal(readRR.Body.Bytes(), &readResp); err != nil || len(readResp.Output) == 0 {
+		t.Fatalf("expected non-empty demo ANSI output, got %+v err=%v", readResp, err)
+	}
+}

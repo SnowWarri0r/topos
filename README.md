@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml"><img src="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-60a5fa?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/go-1.24%2B-34d399?style=flat-square" alt="Go 1.24+" />
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20PWA-a78bfa?style=flat-square" alt="Platforms" />
@@ -148,9 +149,12 @@ Requires Go 1.24+. No Node.js build step or C compiler (`CGO_ENABLED=0`) needed:
 git clone https://github.com/SnowWarri0r/topos.git
 cd topos
 
+make test         # run go vet, race-enabled unit tests, and JS syntax check
 make build        # native platform -> ./bin/topos and ./bin/toposd
 make build-all    # cross-compile darwin/arm64, linux/amd64, windows/amd64
 ```
+
+For production auto-start templates (`systemd`, macOS `launchd`, and Windows Scheduled Task), see [deploy/README.md](deploy/README.md). Pre-built binaries are also published automatically on every `v*` tag via GitHub Releases.
 
 ## Quick Start
 

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.topos.station</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/toposd</string>
+    <string>run</string>
+    <string>--hub</string>
+    <string>ws://10.100.0.1:9400/ws/station</string>
+    <string>--name</string>
+    <string>studio-mac</string>
+    <string>--interval</string>
+    <string>3</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>TOPOS_TOKEN</key>
+    <string>REPLACE_WITH_YOUR_TOPOS_TOKEN</string>
+    <key>TOPOS_MESH_PREFIX</key>
+    <string>10.100.0.</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/toposd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/toposd.err.log</string>
+</dict>
+</plist>
