@@ -238,6 +238,7 @@ func (s *Server) Routes() http.Handler {
 			}
 			if _, err := fs.Stat(distFS, p); err != nil {
 				// SPA fallback
+				w.Header().Set("Cache-Control", "no-cache")
 				r2 := r.Clone(r.Context())
 				r2.URL.Path = "/"
 				fileServer.ServeHTTP(w, r2)

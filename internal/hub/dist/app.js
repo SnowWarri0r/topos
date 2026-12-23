@@ -622,7 +622,11 @@ function bindEvents() {
   });
 
   document.querySelectorAll("[data-af]").forEach((btn) => {
-    btn.onclick = () => { state.agentFilterNode = btn.dataset.af; render(); };
+    btn.onclick = () => {
+      state.agentFilterNode = btn.dataset.af;
+      syncURL(true);
+      render();
+    };
   });
 
   document.querySelectorAll("[data-open-agent]").forEach((card) => {
@@ -633,7 +637,12 @@ function bindEvents() {
   });
 
   document.querySelectorAll("[data-ms]").forEach((btn) => {
-    btn.onclick = () => { state.memScope = btn.dataset.ms; state.editingMem = null; loadMemories(); };
+    btn.onclick = () => {
+      state.memScope = btn.dataset.ms;
+      state.editingMem = null;
+      syncURL(true);
+      loadMemories();
+    };
   });
 
   const locSel = $("#mem-local-node");
@@ -1054,25 +1063,27 @@ function startSnapPoll(node, pane) {
   state.agentPollTimer = setInterval(poll, 2200);
 }
 
-async function openAgentModal(node, pane) {
+async function openAgentModal(node, pane, opts = {}) {
   const ag = state.fleet.flatMap((n) => n.agents || []).find((a) => a.node_name === node && a.pane_id === pane);
   const nodeObj = state.fleet.find((n) => n.hello.node_name === node);
   state.activeAgent = { node, pane };
   $("#m-agent-title").textContent = ag ? `${agentDisplayName(ag)} · ${ag.agent}` : `${node}/${pane}`;
   $("#m-agent-sub").textContent = `${node} · ${pane} · ${ag?.status || ""} · ${ag?.cwd || ""}`;
   $("#agent-modal").classList.remove("hidden");
+  if (!opts.skipHistory) syncURL(false);
 
   const isWin = nodeObj?.hello?.os === "windows";
   setAgentMode(isWin ? "snap" : "pty", isWin ? t("winSnapNote") : "");
 }
 
-function closeAgentModal() {
+function closeAgentModal(opts = {}) {
   state.activeAgent = null;
   stopSnapPoll();
   teardownPTY();
   const up = $("#m-upload-status");
   if (up) { up.classList.add("hidden"); up.textContent = ""; }
   $("#agent-modal").classList.add("hidden");
+  if (!opts.skipHistory) syncURL(true);
 }
 
 function setUploadStatus(text, isErr = false) {
@@ -1233,15 +1244,87 @@ $("#lang-toggle").onclick = () => {
   render();
 };
 
+const VALID_TABS = new Set(["fleet", "agents", "memory", "talk"]);
+
+function buildRouteURL() {
+  const path = `/${VALID_TABS.has(state.tab) ? state.tab : "fleet"}`;
+  const params = new URLSearchParams();
+  if (state.tab === "agents" && state.agentFilterNode && state.agentFilterNode !== "all") {
+    params.set("filter", state.agentFilterNode);
+  }
+  if (state.tab === "memory" && state.memScope && state.memScope !== "shared") {
+    params.set("scope", state.memScope);
+  }
+  if (state.activeAgent) {
+    params.set("open", `${state.activeAgent.node}|${state.activeAgent.pane}`);
+  }
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+function syncURL(replace = false) {
+  if (!window.history) return;
+  const next = buildRouteURL();
+  const cur = location.pathname + location.search;
+  if (next === cur) return;
+  try {
+    if (replace) history.replaceState({ tab: state.tab }, "", next);
+    else history.pushState({ tab: state.tab }, "", next);
+  } catch {}
+}
+
+function parseURLRoute() {
+  const rawPath = (location.pathname || "/").replace(/^\/+|\/+$/g, "").split("/")[0].toLowerCase();
+  const hashPath = (location.hash || "").replace(/^#\/?/, "").split("?")[0].toLowerCase();
+  const tab = VALID_TABS.has(rawPath) ? rawPath : VALID_TABS.has(hashPath) ? hashPath : "fleet";
+  const params = new URLSearchParams(location.search);
+  const filter = params.get("filter") || "all";
+  const scopeRaw = params.get("scope") || "";
+  const scope = ["shared", "project", "local"].includes(scopeRaw) ? scopeRaw : "shared";
+  const openRaw = params.get("open") || "";
+  let openAgent = null;
+  if (openRaw.includes("|")) {
+    const idx = openRaw.indexOf("|");
+    const node = openRaw.slice(0, idx);
+    const pane = openRaw.slice(idx + 1);
+    if (node && pane) openAgent = { node, pane };
+  }
+  return { tab, filter, scope, openAgent };
+}
+
+function setActiveNavTab(tab) {
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+  });
+}
+
+function navigateTab(tab, opts = {}) {
+  if (!VALID_TABS.has(tab)) tab = "fleet";
+  state.tab = tab;
+  setActiveNavTab(tab);
+  if (!opts.skipHistory) syncURL(!!opts.replace);
+  if (tab === "memory") loadMemories();
+  else if (tab === "talk") loadTalks();
+  else render();
+}
+
 document.querySelectorAll(".nav-btn").forEach((btn) => {
-  btn.onclick = () => {
-    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    state.tab = btn.dataset.tab;
-    if (state.tab === "memory") loadMemories();
-    else if (state.tab === "talk") loadTalks();
-    else render();
-  };
+  btn.onclick = () => navigateTab(btn.dataset.tab);
+});
+
+window.addEventListener("popstate", () => {
+  const r = parseURLRoute();
+  state.agentFilterNode = r.filter;
+  state.memScope = r.scope;
+  state.editingMem = null;
+  navigateTab(r.tab, { skipHistory: true });
+  if (r.openAgent) {
+    if (!state.activeAgent || state.activeAgent.node !== r.openAgent.node || state.activeAgent.pane !== r.openAgent.pane) {
+      openAgentModal(r.openAgent.node, r.openAgent.pane, { skipHistory: true });
+    }
+  } else if (state.activeAgent) {
+    closeAgentModal({ skipHistory: true });
+  }
 });
 
 async function loadFleet() {
@@ -1304,10 +1387,24 @@ function connectSSE() {
 }
 
 async function bootstrap() {
+  const initial = parseURLRoute();
+  state.tab = initial.tab;
+  state.agentFilterNode = initial.filter;
+  state.memScope = initial.scope;
+  setActiveNavTab(state.tab);
+  if (location.pathname === "/") syncURL(true);
+
   applyStaticLang();
   ensureTerminalFonts().catch(() => {});
   try {
-    await Promise.all([loadFleet(), loadTalks()]);
+    await Promise.all([
+      loadFleet(),
+      loadTalks(),
+      state.tab === "memory" ? loadMemories() : Promise.resolve(),
+    ]);
+    if (initial.openAgent) {
+      openAgentModal(initial.openAgent.node, initial.openAgent.pane, { skipHistory: true });
+    }
     connectSSE();
   } catch (e) {
     if (e.message !== "unauthorized") {
