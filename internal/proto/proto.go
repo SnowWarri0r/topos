@@ -162,10 +162,12 @@ type MemoryDoc struct {
 	Scope      string    `json:"scope"` // local | project | shared
 	Project    string    `json:"project,omitempty"`
 	NodeName   string    `json:"node_name,omitempty"` // populated for local scope
-	Title      string    `json:"title"`
-	Content    string    `json:"content"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	OriginNode string    `json:"origin_node,omitempty"`
+	Title        string    `json:"title"`
+	Content      string    `json:"content"`
+	Revision     int64     `json:"revision,omitempty"`
+	BaseRevision int64     `json:"base_revision,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	OriginNode   string    `json:"origin_node,omitempty"`
 }
 
 type ProjectACL struct {

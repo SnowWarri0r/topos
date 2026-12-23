@@ -73,8 +73,9 @@ go run ./cmd/topos --demo
   - **实时 PTY 切入（macOS / Linux）**：离线内嵌 `xterm.js`，经 WebSocket 直连 `herdr agent attach --takeover` 或 `tmux attach-session`，支持手机划屏 / 触控板滚轮翻历史与一键 `⇞/⇟` 翻页，关闭弹窗安全 detach 绝不影响后台 Agent。
   - **真彩色 ANSI 快照模式（全平台，Windows 自动启用）**：默认 400 行 `History` 历史回溯，完整支持 16/256/24-bit RGB 颜色、手机快捷按键栏与 `send-text` 直发输入。
   - **离线内嵌全套终端符号字体**：内置 `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` 并在初始化前强制预加载，手机与桌面浏览器零方块乱码。
-- **显式 Opt-In 三层记忆隔离与共享**
+- **显式 Opt-In 三层记忆隔离与共享（FTS5 全文检索 + 冲突保护）**
   - **绝不扫描或上传**设备原有的 `~/.claude/projects/.../memory/`。
+  - 内置 **SQLite FTS5**（BM25 相关性排序 + 中文子串混合召回）与**乐观锁 `revision` 冲突保护**（多机并发修改触发 `409` 并自动保留 `[conflict]` 副本，绝不静默丢数据）。
   - 仅管理 `~/mesh-memory/` 下显式写入的 Markdown 笔记：
     - `local/`：严格单机隔离，永不上传 Hub；
     - `projects/<名>/`：按设备白名单（Project ACL）同步，例如只在家用双机之间共享，彻底隔离工作电脑；

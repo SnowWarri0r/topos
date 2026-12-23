@@ -163,27 +163,28 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "topos_memory_search",
-			"description": "Search explicit Topos memories. 'local' stays strictly on this device; 'project' respects device whitelists; 'shared' is visible across all devices.",
+			"description": "Full-text search (SQLite FTS5 + CJK substring) across explicit Topos memories. 'local' stays strictly on this device; 'project' respects device whitelists; 'shared' is visible across all devices.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"scope": map[string]any{"type": "string", "enum": []string{"local", "project", "shared", "all"}},
-					"query": map[string]any{"type": "string", "description": "Keyword search"},
+					"query": map[string]any{"type": "string", "description": "Full-text or keyword search query"},
 				},
 			},
 		},
 		{
 			"name":        "topos_memory_write",
-			"description": "Write a memory note to local (strictly isolated on this device), project (whitelisted devices), or shared (all devices) scope.",
+			"description": "Write a memory note to local (strictly isolated on this device), project (whitelisted devices), or shared (all devices) scope. Pass base_revision from a prior search for optimistic-locking conflict protection.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"scope", "title", "content"},
 				"properties": map[string]any{
-					"scope":   map[string]any{"type": "string", "enum": []string{"local", "project", "shared"}},
-					"project": map[string]any{"type": "string", "description": "Required when scope=project"},
-					"id":      map[string]any{"type": "string", "description": "Optional stable slug ID"},
-					"title":   map[string]any{"type": "string"},
-					"content": map[string]any{"type": "string"},
+					"scope":         map[string]any{"type": "string", "enum": []string{"local", "project", "shared"}},
+					"project":       map[string]any{"type": "string", "description": "Required when scope=project"},
+					"id":            map[string]any{"type": "string", "description": "Optional stable slug ID"},
+					"title":         map[string]any{"type": "string"},
+					"content":       map[string]any{"type": "string"},
+					"base_revision": map[string]any{"type": "integer", "description": "Optional expected current revision; returns 409 and preserves a conflict copy if stale"},
 				},
 			},
 		},

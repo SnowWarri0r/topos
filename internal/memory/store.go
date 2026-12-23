@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,6 +89,13 @@ func (s *Store) Write(doc proto.MemoryDoc) (proto.MemoryDoc, error) {
 	if err != nil {
 		return doc, err
 	}
+	if doc.Revision <= 0 {
+		if existing, perr := parseDoc(path, doc.Scope, doc.Project, s.nodeName); perr == nil && existing.Revision > 0 {
+			doc.Revision = existing.Revision + 1
+		} else {
+			doc.Revision = 1
+		}
+	}
 	var b strings.Builder
 	b.WriteString("---\n")
 	b.WriteString("id: " + doc.ID + "\n")
@@ -97,6 +105,7 @@ func (s *Store) Write(doc proto.MemoryDoc) (proto.MemoryDoc, error) {
 		b.WriteString("project: " + SanitizeID(doc.Project) + "\n")
 	}
 	b.WriteString("origin_node: " + doc.OriginNode + "\n")
+	b.WriteString("revision: " + strconv.FormatInt(doc.Revision, 10) + "\n")
 	b.WriteString("updated_at: " + doc.UpdatedAt.UTC().Format(time.RFC3339) + "\n")
 	b.WriteString("---\n\n")
 	b.WriteString(doc.Content)
@@ -162,6 +171,10 @@ func parseDoc(path, fallbackScope, fallbackProject, nodeName string) (proto.Memo
 					doc.Project = v
 				case "origin_node":
 					doc.OriginNode = v
+				case "revision":
+					if rev, err := strconv.ParseInt(v, 10, 64); err == nil && rev > 0 {
+						doc.Revision = rev
+					}
 				case "updated_at":
 					if ts, err := time.Parse(time.RFC3339, v); err == nil {
 						doc.UpdatedAt = ts

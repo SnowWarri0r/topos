@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -857,13 +858,25 @@ func (s *Server) handleMemories(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if err := s.db.UpsertMemory(doc); err != nil {
+		saved, err := s.db.UpsertMemory(doc)
+		if err != nil {
+			var ce *MemoryConflictError
+			if errors.As(err, &ce) {
+				s.syncMemoriesToAllStations()
+				s.broadcastSSE("memory")
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error":         ce.Error(),
+					"current":       ce.Current,
+					"conflict_copy": ce.ConflictCopy,
+				})
+				return
+			}
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
 		s.syncMemoriesToAllStations()
 		s.broadcastSSE("memory")
-		writeJSON(w, 200, map[string]any{"ok": true, "doc": doc})
+		writeJSON(w, 200, map[string]any{"ok": true, "doc": saved})
 
 	case http.MethodDelete:
 		scope := r.URL.Query().Get("scope")

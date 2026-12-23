@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +22,7 @@ func openTestDB(t *testing.T) *DB {
 
 func TestDBRejectsLocalMemory(t *testing.T) {
 	db := openTestDB(t)
-	err := db.UpsertMemory(proto.MemoryDoc{
+	_, err := db.UpsertMemory(proto.MemoryDoc{
 		ID:      "secret",
 		Scope:   "local",
 		Title:   "Device Secret",
@@ -41,7 +43,7 @@ func TestDBProjectACLIsolation(t *testing.T) {
 		t.Fatalf("SetProjectACL: %v", err)
 	}
 
-	if err := db.UpsertMemory(proto.MemoryDoc{
+	if _, err := db.UpsertMemory(proto.MemoryDoc{
 		ID:         "gpu-notes",
 		Scope:      "project",
 		Project:    "home-only",
@@ -51,7 +53,7 @@ func TestDBProjectACLIsolation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpsertMemory project: %v", err)
 	}
-	if err := db.UpsertMemory(proto.MemoryDoc{
+	if _, err := db.UpsertMemory(proto.MemoryDoc{
 		ID:         "global-note",
 		Scope:      "shared",
 		Title:      "Global Note",
@@ -155,5 +157,87 @@ func TestDBTalkMessagesCRUD(t *testing.T) {
 	got2, err := db.GetTalkMessage("msg-1")
 	if err != nil || got2.Status != "done" || got2.Reply != "p99 is 14ms" {
 		t.Fatalf("updated talk mismatch: %+v err=%v", got2, err)
+	}
+}
+
+func TestDBFTS5SearchAndCJKFallback(t *testing.T) {
+	db := openTestDB(t)
+	_, _ = db.UpsertMemory(proto.MemoryDoc{
+		ID:      "optix-guide",
+		Scope:   "shared",
+		Title:   "OptiX Raytracing Pipeline",
+		Content: "OptiX CUDA kernel settings and RTX 4090 benchmark notes.",
+	})
+	_, _ = db.UpsertMemory(proto.MemoryDoc{
+		ID:      "cn-notes",
+		Scope:   "shared",
+		Title:   "双机显卡协作笔记",
+		Content: "家用双机通过白名单共享渲染配置，隔离工作电脑。",
+	})
+
+	// FTS5 prefix query with punctuation resilience
+	hits, err := db.ListMemories("shared", "", `opti "ray*"`, "")
+	if err != nil || len(hits) != 1 || hits[0].ID != "optix-guide" {
+		t.Fatalf("FTS5 prefix query failed: got=%+v err=%v", hits, err)
+	}
+
+	// CJK substring fallback
+	cjkHits, err := db.ListMemories("shared", "", "显卡协作", "")
+	if err != nil || len(cjkHits) != 1 || cjkHits[0].ID != "cn-notes" {
+		t.Fatalf("CJK search failed: got=%+v err=%v", cjkHits, err)
+	}
+}
+
+func TestDBMemoryOptimisticLockConflictPreservation(t *testing.T) {
+	db := openTestDB(t)
+
+	v1, err := db.UpsertMemory(proto.MemoryDoc{
+		ID:         "deploy-plan",
+		Scope:      "shared",
+		Title:      "Deploy Plan",
+		Content:    "Step 1",
+		OriginNode: "studio-mac",
+	})
+	if err != nil || v1.Revision != 1 {
+		t.Fatalf("v1 unexpected: %+v err=%v", v1, err)
+	}
+
+	// Valid optimistic update (base_revision=1 -> rev 2)
+	v2, err := db.UpsertMemory(proto.MemoryDoc{
+		ID:           "deploy-plan",
+		Scope:        "shared",
+		Title:        "Deploy Plan",
+		Content:      "Step 1 + Step 2 from studio-mac",
+		BaseRevision: 1,
+		OriginNode:   "studio-mac",
+	})
+	if err != nil || v2.Revision != 2 {
+		t.Fatalf("v2 unexpected: %+v err=%v", v2, err)
+	}
+
+	// Stale concurrent update from gpu-rig (base_revision=1 != current rev 2)
+	_, err = db.UpsertMemory(proto.MemoryDoc{
+		ID:           "deploy-plan",
+		Scope:        "shared",
+		Title:        "Deploy Plan",
+		Content:      "Conflicting edit from gpu-rig",
+		BaseRevision: 1,
+		OriginNode:   "gpu-rig",
+	})
+	var ce *MemoryConflictError
+	if !errors.As(err, &ce) {
+		t.Fatalf("expected MemoryConflictError, got %v", err)
+	}
+	if ce.Current.Revision != 2 || !strings.Contains(ce.Current.Content, "Step 2") {
+		t.Fatalf("winning doc was corrupted: %+v", ce.Current)
+	}
+	if !strings.HasPrefix(ce.ConflictCopy.ID, "deploy-plan-conflict-gpu-rig-") {
+		t.Fatalf("unexpected conflict copy ID: %q", ce.ConflictCopy.ID)
+	}
+
+	// Both winning doc AND conflict copy exist in DB (zero data loss)
+	docs, _ := db.ListMemories("shared", "", "", "")
+	if len(docs) != 2 {
+		t.Fatalf("expected 2 docs (winning + conflict copy), got %d", len(docs))
 	}
 }

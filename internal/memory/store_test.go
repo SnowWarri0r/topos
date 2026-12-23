@@ -66,11 +66,17 @@ func TestStoreScopesAndRoundTrip(t *testing.T) {
 		t.Fatalf("List(all) got %d docs (err=%v), want 3", len(all), err)
 	}
 	// Sorted newest first
-	if all[0].ID != "proj-note" || all[0].Project != "shader-lab" || all[0].Title != "Shader Pipeline" {
+	if all[0].ID != "proj-note" || all[0].Project != "shader-lab" || all[0].Title != "Shader Pipeline" || all[0].Revision != 1 {
 		t.Errorf("unexpected first doc: %+v", all[0])
 	}
 	if !strings.Contains(all[0].Content, "OptiX config") {
 		t.Errorf("unexpected content: %q", all[0].Content)
+	}
+
+	// Updating an existing doc increments its revision in frontmatter
+	updated, err := st.Write(proto.MemoryDoc{ID: "proj-note", Scope: "project", Project: "shader-lab", Title: "Shader Pipeline", Content: "Updated OptiX config", UpdatedAt: ts.Add(3 * time.Minute)})
+	if err != nil || updated.Revision != 2 {
+		t.Fatalf("expected revision=2 on rewrite, got %+v err=%v", updated, err)
 	}
 
 	// Query filter

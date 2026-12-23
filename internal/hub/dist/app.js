@@ -43,6 +43,10 @@ const I18N = {
     titlePh: "Title",
     contentPh: "Markdown memory content...",
     saveMem: "Save Memory",
+    edit: "Edit",
+    cancelEdit: "Cancel Edit",
+    editingRev: "Editing",
+    conflictAlert: "Revision conflict detected! Another device updated this note first. Your draft was safely preserved as a [conflict] copy.",
     noMemories: "No memories in this scope yet.",
     del: "Delete",
     confirmDel: "Delete ",
@@ -121,6 +125,10 @@ const I18N = {
     titlePh: "标题",
     contentPh: "Markdown 记忆内容...",
     saveMem: "保存记忆",
+    edit: "编辑",
+    cancelEdit: "取消编辑",
+    editingRev: "正在编辑",
+    conflictAlert: "检测到并发版本冲突！其他设备已先一步修改了此笔记，你的改动已安全保存为 [conflict] 副本，未覆盖原内容。",
     noMemories: "当前作用域下还没有记忆条目。",
     del: "删除",
     confirmDel: "确定删除 ",
@@ -168,6 +176,7 @@ const state = {
   memScope: "shared",
   memLocalNode: "",
   memQuery: "",
+  editingMem: null, // { id, base_revision, title, project, content }
   memories: [],
   acls: [],
   talks: [],
@@ -477,12 +486,15 @@ function renderMemory() {
       </div>` : ""}
 
     <div class="card mem-editor">
-      <div style="font-weight:700">${t("memEditorTitle")} (${t("scopeLabel")}${esc(state.memScope)}${state.memScope === "local" ? " · " + esc(state.memLocalNode) : ""})</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <input id="mem-title" placeholder="${esc(t("titlePh"))}" style="flex:1;min-width:160px" />
-        ${state.memScope === "project" ? `<input id="mem-project" placeholder="${esc(t("aclProjPh"))}" />` : ""}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div style="font-weight:700">${state.editingMem ? `${t("editingRev")} ${esc(state.editingMem.id)} (rev #${state.editingMem.base_revision || 1})` : `${t("memEditorTitle")} (${t("scopeLabel")}${esc(state.memScope)}${state.memScope === "local" ? " · " + esc(state.memLocalNode) : ""})`}</div>
+        ${state.editingMem ? `<button class="btn btn-sm" id="mem-cancel-edit">${t("cancelEdit")}</button>` : ""}
       </div>
-      <textarea id="mem-content" rows="3" placeholder="${esc(t("contentPh"))}"></textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="mem-title" placeholder="${esc(t("titlePh"))}" value="${esc(state.editingMem?.title || "")}" style="flex:1;min-width:160px" />
+        ${state.memScope === "project" ? `<input id="mem-project" placeholder="${esc(t("aclProjPh"))}" value="${esc(state.editingMem?.project || "")}" />` : ""}
+      </div>
+      <textarea id="mem-content" rows="3" placeholder="${esc(t("contentPh"))}">${esc(state.editingMem?.content || "")}</textarea>
       <div><button class="btn btn-primary" id="mem-save">${t("saveMem")}</button></div>
     </div>
 
@@ -492,9 +504,12 @@ function renderMemory() {
           <div class="card-head">
             <div>
               <div style="font-weight:700">${esc(d.title)}</div>
-              <div class="meta-line">${esc(d.scope)}${d.project ? "/" + esc(d.project) : ""} · ${esc(d.id)} · ${new Date(d.updated_at).toLocaleString()}</div>
+              <div class="meta-line">${esc(d.scope)}${d.project ? "/" + esc(d.project) : ""} · ${esc(d.id)}${d.revision ? ` · rev #${d.revision}` : ""} · ${new Date(d.updated_at).toLocaleString()}</div>
             </div>
-            <button class="btn btn-sm btn-red" data-del-mem="${esc(d.scope)}|${esc(d.project || "")}|${esc(d.id)}|${esc(d.node_name || state.memLocalNode)}">${t("del")}</button>
+            <div style="display:flex;gap:6px;flex-shrink:0">
+              <button class="btn btn-sm" data-edit-mem="${esc(d.scope)}|${esc(d.project || "")}|${esc(d.id)}">${t("edit")}</button>
+              <button class="btn btn-sm btn-red" data-del-mem="${esc(d.scope)}|${esc(d.project || "")}|${esc(d.id)}|${esc(d.node_name || state.memLocalNode)}">${t("del")}</button>
+            </div>
           </div>
           <div class="mem-body">${esc(d.content)}</div>
         </div>
@@ -607,14 +622,33 @@ function bindEvents() {
   });
 
   document.querySelectorAll("[data-ms]").forEach((btn) => {
-    btn.onclick = () => { state.memScope = btn.dataset.ms; loadMemories(); };
+    btn.onclick = () => { state.memScope = btn.dataset.ms; state.editingMem = null; loadMemories(); };
   });
 
   const locSel = $("#mem-local-node");
-  if (locSel) locSel.onchange = () => { state.memLocalNode = locSel.value; loadMemories(); };
+  if (locSel) locSel.onchange = () => { state.memLocalNode = locSel.value; state.editingMem = null; loadMemories(); };
+
+  const mSearch = $("#mem-search");
+  if (mSearch) mSearch.onkeydown = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); state.memQuery = mSearch.value; loadMemories(); }
+  };
 
   const mReload = $("#mem-reload");
   if (mReload) mReload.onclick = () => { state.memQuery = $("#mem-search").value; loadMemories(); };
+
+  const mCancelEdit = $("#mem-cancel-edit");
+  if (mCancelEdit) mCancelEdit.onclick = () => { state.editingMem = null; render(); };
+
+  document.querySelectorAll("[data-edit-mem]").forEach((btn) => {
+    btn.onclick = () => {
+      const [scope, project, id] = btn.dataset.editMem.split("|");
+      const doc = state.memories.find((x) => x.scope === scope && (x.project || "") === project && x.id === id);
+      if (!doc) return;
+      state.editingMem = { id: doc.id, base_revision: doc.revision || 1, title: doc.title, project: doc.project || "", content: doc.content };
+      render();
+      $("#mem-content")?.focus();
+    };
+  });
 
   const mSave = $("#mem-save");
   if (mSave) mSave.onclick = async () => {
@@ -622,15 +656,28 @@ function bindEvents() {
     const content = $("#mem-content").value.trim();
     if (!title || !content) return alert(t("emptyAlert"));
     const doc = { scope: state.memScope, title, content };
+    if (state.editingMem) {
+      doc.id = state.editingMem.id;
+      doc.base_revision = state.editingMem.base_revision;
+    }
     if (state.memScope === "project") {
       doc.project = ($("#mem-project")?.value || "").trim();
       if (!doc.project) return alert(t("projReqAlert"));
     }
     if (state.memScope === "local") doc.node_name = state.memLocalNode;
-    await api("/api/memories", { method: "PUT", body: JSON.stringify(doc) });
-    $("#mem-title").value = "";
-    $("#mem-content").value = "";
-    await loadMemories();
+    try {
+      await api("/api/memories", { method: "PUT", body: JSON.stringify(doc) });
+      state.editingMem = null;
+      await loadMemories();
+    } catch (e) {
+      if (String(e.message || "").includes("revision conflict")) {
+        alert(t("conflictAlert"));
+        state.editingMem = null;
+        await loadMemories();
+      } else {
+        alert(e.message);
+      }
+    }
   };
 
   document.querySelectorAll("[data-del-mem]").forEach((btn) => {

@@ -120,8 +120,8 @@ flowchart TB
 - **ANSI Snapshot Mode** (all OS, auto-selected on Windows): Full 16/256/24-bit RGB ANSI renderer defaulting to 400-line `History` scrollback, selectable text, mobile quick-keys, and raw text injection so even busy (`working`) sessions accept input.
 - **Offline Symbol Fonts**: Bundles `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` inside the binary and force-loads them via `FontFace.load()` before xterm builds its glyph atlas — zero tofu boxes (`□`) on iOS, Android, macOS, or Windows.
 
-### 3. Opt-In 3-Scope Memory Isolation
-Topos **never scans or uploads** existing agent memory directories (`~/.claude/projects/.../memory/`). It manages only explicit Markdown files with YAML frontmatter under `~/mesh-memory/`:
+### 3. Opt-In 3-Scope Memory Isolation (FTS5 + Conflict Guard)
+Topos **never scans or uploads** existing agent memory directories (`~/.claude/projects/.../memory/`). It manages only explicit Markdown files with YAML frontmatter under `~/mesh-memory/`, backed by **SQLite FTS5** (BM25 full-text ranking + CJK substring fallback) and **optimistic-locking `revision` conflict protection** (stale concurrent writes return `HTTP 409` and safely preserve a `[conflict]` copy instead of silently overwriting):
 
 | Scope | Path | Sync Behavior | Typical Use |
 | --- | --- | --- | --- |

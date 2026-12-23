@@ -3,15 +3,29 @@ package hub
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/SnowWarri0r/topos/internal/memory"
 	"github.com/SnowWarri0r/topos/internal/proto"
 	_ "modernc.org/sqlite"
 )
+
+// MemoryConflictError is returned when an optimistic-locking write specifies a stale BaseRevision.
+// The incoming content is preserved safely under ConflictCopy so neither edit is silently lost.
+type MemoryConflictError struct {
+	Current      proto.MemoryDoc
+	ConflictCopy proto.MemoryDoc
+}
+
+func (e *MemoryConflictError) Error() string {
+	return fmt.Sprintf("revision conflict on %s/%s: current rev=%d (preserved incoming draft as %s)", e.Current.Scope, e.Current.ID, e.Current.Revision, e.ConflictCopy.ID)
+}
 
 type DB struct {
 	sql *sql.DB
@@ -58,8 +72,18 @@ CREATE TABLE IF NOT EXISTS memories (
   title TEXT NOT NULL,
   content TEXT NOT NULL,
   origin_node TEXT NOT NULL DEFAULT '',
+  revision INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (scope, project, id)
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+  scope UNINDEXED,
+  project,
+  id,
+  title,
+  content,
+  tokenize = 'unicode61'
 );
 
 CREATE TABLE IF NOT EXISTS project_acls (
@@ -87,7 +111,11 @@ CREATE INDEX IF NOT EXISTS idx_talk_created ON talk_messages(created_at DESC);
 		db.Close()
 		return nil, err
 	}
-	return &DB{sql: db}, nil
+	d := &DB{sql: db}
+	// Idempotent migration for existing databases created before revision column existed
+	_, _ = db.Exec(`ALTER TABLE memories ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`)
+	d.ensureMemoriesFTSSync()
+	return d, nil
 }
 
 func (d *DB) Close() error {
@@ -193,28 +221,119 @@ func (d *DB) QueryHistory(nodeName string, hours int, maxPoints int) ([]proto.Me
 }
 
 // Memory methods (Hub ONLY stores shared & project scopes — NEVER local!)
-func (d *DB) UpsertMemory(doc proto.MemoryDoc) error {
+func (d *DB) ensureMemoriesFTSSync() {
+	var mainCnt, ftsCnt int
+	_ = d.sql.QueryRow(`SELECT COUNT(*) FROM memories`).Scan(&mainCnt)
+	_ = d.sql.QueryRow(`SELECT COUNT(*) FROM memories_fts`).Scan(&ftsCnt)
+	if mainCnt == ftsCnt {
+		return
+	}
+	_, _ = d.sql.Exec(`DELETE FROM memories_fts`)
+	_, _ = d.sql.Exec(`INSERT INTO memories_fts(scope, project, id, title, content) SELECT scope, project, id, title, content FROM memories`)
+}
+
+func (d *DB) indexMemoryFTS(doc proto.MemoryDoc) {
+	_, _ = d.sql.Exec(`DELETE FROM memories_fts WHERE scope=? AND project=? AND id=?`, doc.Scope, doc.Project, doc.ID)
+	_, _ = d.sql.Exec(`INSERT INTO memories_fts(scope, project, id, title, content) VALUES(?, ?, ?, ?, ?)`, doc.Scope, doc.Project, doc.ID, doc.Title, doc.Content)
+}
+
+func (d *DB) getMemory(scope, project, id string) (proto.MemoryDoc, bool, error) {
+	row := d.sql.QueryRow(`
+		SELECT scope, project, id, title, content, origin_node, revision, updated_at
+		FROM memories WHERE scope=? AND project=? AND id=?
+	`, scope, project, id)
+	var doc proto.MemoryDoc
+	var ts int64
+	err := row.Scan(&doc.Scope, &doc.Project, &doc.ID, &doc.Title, &doc.Content, &doc.OriginNode, &doc.Revision, &ts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return proto.MemoryDoc{}, false, nil
+	}
+	if err != nil {
+		return proto.MemoryDoc{}, false, err
+	}
+	doc.UpdatedAt = time.Unix(ts, 0).UTC()
+	return doc, true, nil
+}
+
+func (d *DB) UpsertMemory(doc proto.MemoryDoc) (proto.MemoryDoc, error) {
 	if doc.Scope != "shared" && doc.Scope != "project" {
-		return fmt.Errorf("hub refuses to store non-shared scope %q", doc.Scope)
+		return doc, fmt.Errorf("hub refuses to store non-shared scope %q", doc.Scope)
 	}
 	if doc.UpdatedAt.IsZero() {
 		doc.UpdatedAt = time.Now().UTC()
 	}
-	_, err := d.sql.Exec(`
-		INSERT INTO memories(scope, project, id, title, content, origin_node, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?)
+
+	cur, exists, err := d.getMemory(doc.Scope, doc.Project, doc.ID)
+	if err != nil {
+		return doc, err
+	}
+
+	if exists {
+		if doc.BaseRevision > 0 && doc.BaseRevision != cur.Revision {
+			origin := memory.SanitizeID(doc.OriginNode)
+			if origin == "" {
+				origin = "node"
+			}
+			conflictDoc := doc
+			conflictDoc.ID = fmt.Sprintf("%s-conflict-%s-%d", doc.ID, origin, time.Now().Unix())
+			conflictDoc.Title = doc.Title + " [conflict]"
+			conflictDoc.Revision = 1
+			conflictDoc.BaseRevision = 0
+			_, _ = d.sql.Exec(`
+				INSERT INTO memories(scope, project, id, title, content, origin_node, revision, updated_at)
+				VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+			`, conflictDoc.Scope, conflictDoc.Project, conflictDoc.ID, conflictDoc.Title, conflictDoc.Content, conflictDoc.OriginNode, conflictDoc.Revision, conflictDoc.UpdatedAt.Unix())
+			d.indexMemoryFTS(conflictDoc)
+			return cur, &MemoryConflictError{Current: cur, ConflictCopy: conflictDoc}
+		}
+		doc.Revision = cur.Revision + 1
+	} else {
+		doc.Revision = 1
+	}
+	doc.BaseRevision = 0
+
+	_, err = d.sql.Exec(`
+		INSERT INTO memories(scope, project, id, title, content, origin_node, revision, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(scope, project, id) DO UPDATE SET
 			title=excluded.title,
 			content=excluded.content,
 			origin_node=excluded.origin_node,
+			revision=excluded.revision,
 			updated_at=excluded.updated_at
-	`, doc.Scope, doc.Project, doc.ID, doc.Title, doc.Content, doc.OriginNode, doc.UpdatedAt.Unix())
-	return err
+	`, doc.Scope, doc.Project, doc.ID, doc.Title, doc.Content, doc.OriginNode, doc.Revision, doc.UpdatedAt.Unix())
+	if err != nil {
+		return doc, err
+	}
+	d.indexMemoryFTS(doc)
+	return doc, nil
 }
 
 func (d *DB) DeleteMemory(scope, project, id string) error {
 	_, err := d.sql.Exec(`DELETE FROM memories WHERE scope=? AND project=? AND id=?`, scope, project, id)
+	if err == nil {
+		_, _ = d.sql.Exec(`DELETE FROM memories_fts WHERE scope=? AND project=? AND id=?`, scope, project, id)
+	}
 	return err
+}
+
+func buildFTSQuery(raw string) string {
+	fields := strings.Fields(raw)
+	var terms []string
+	for _, f := range fields {
+		clean := strings.Map(func(r rune) rune {
+			switch r {
+			case '"', '\'', '*', '^', '(', ')', ':', ';':
+				return -1
+			default:
+				return r
+			}
+		}, f)
+		if clean != "" {
+			terms = append(terms, `"`+clean+`"*`)
+		}
+	}
+	return strings.Join(terms, " AND ")
 }
 
 func (d *DB) ListMemories(scopeFilter, projectFilter, query, requesterNode string) ([]proto.MemoryDoc, error) {
@@ -224,8 +343,30 @@ func (d *DB) ListMemories(scopeFilter, projectFilter, query, requesterNode strin
 		aclMap[a.Project] = a.AllowedNodes
 	}
 
+	q := strings.ToLower(strings.TrimSpace(query))
+	ftsRanks := make(map[string]float64)
+	if q != "" {
+		if ftsQ := buildFTSQuery(q); ftsQ != "" {
+			if frows, err := d.sql.Query(`
+				SELECT scope, project, id, bm25(memories_fts)
+				FROM memories_fts
+				WHERE memories_fts MATCH ?
+				ORDER BY bm25(memories_fts) ASC
+			`, ftsQ); err == nil {
+				for frows.Next() {
+					var sc, pr, id string
+					var score float64
+					if frows.Scan(&sc, &pr, &id, &score) == nil {
+						ftsRanks[sc+"|"+pr+"|"+id] = score
+					}
+				}
+				frows.Close()
+			}
+		}
+	}
+
 	rows, err := d.sql.Query(`
-		SELECT scope, project, id, title, content, origin_node, updated_at
+		SELECT scope, project, id, title, content, origin_node, revision, updated_at
 		FROM memories
 		ORDER BY updated_at DESC
 	`)
@@ -234,12 +375,16 @@ func (d *DB) ListMemories(scopeFilter, projectFilter, query, requesterNode strin
 	}
 	defer rows.Close()
 
-	q := strings.ToLower(strings.TrimSpace(query))
-	var out []proto.MemoryDoc
+	type scoredDoc struct {
+		doc    proto.MemoryDoc
+		hasFTS bool
+		score  float64
+	}
+	var matched []scoredDoc
 	for rows.Next() {
 		var doc proto.MemoryDoc
 		var ts int64
-		if err := rows.Scan(&doc.Scope, &doc.Project, &doc.ID, &doc.Title, &doc.Content, &doc.OriginNode, &ts); err != nil {
+		if err := rows.Scan(&doc.Scope, &doc.Project, &doc.ID, &doc.Title, &doc.Content, &doc.OriginNode, &doc.Revision, &ts); err != nil {
 			continue
 		}
 		doc.UpdatedAt = time.Unix(ts, 0).UTC()
@@ -256,13 +401,32 @@ func (d *DB) ListMemories(scopeFilter, projectFilter, query, requesterNode strin
 				continue
 			}
 		}
-		if q != "" {
+		key := doc.Scope + "|" + doc.Project + "|" + doc.ID
+		score, hasFTS := ftsRanks[key]
+		if q != "" && !hasFTS {
 			hay := strings.ToLower(doc.Title + "\n" + doc.Content + "\n" + doc.Project + "\n" + doc.ID)
 			if !strings.Contains(hay, q) {
 				continue
 			}
 		}
-		out = append(out, doc)
+		matched = append(matched, scoredDoc{doc: doc, hasFTS: hasFTS, score: score})
+	}
+
+	if q != "" {
+		sort.SliceStable(matched, func(i, j int) bool {
+			if matched[i].hasFTS != matched[j].hasFTS {
+				return matched[i].hasFTS
+			}
+			if matched[i].hasFTS && matched[i].score != matched[j].score {
+				return matched[i].score < matched[j].score
+			}
+			return matched[i].doc.UpdatedAt.After(matched[j].doc.UpdatedAt)
+		})
+	}
+
+	out := make([]proto.MemoryDoc, 0, len(matched))
+	for _, item := range matched {
+		out = append(out, item.doc)
 	}
 	return out, nil
 }

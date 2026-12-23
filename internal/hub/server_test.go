@@ -175,3 +175,39 @@ func TestDemoModeEndpoints(t *testing.T) {
 		t.Fatalf("expected non-empty demo ANSI output, got %+v err=%v", readResp, err)
 	}
 }
+
+func TestMemoryHTTPConflictReturns409(t *testing.T) {
+	srv := newTestDemoServer(t, "", nil)
+	h := srv.Routes()
+
+	// Create rev 1
+	rr1 := httptest.NewRecorder()
+	h.ServeHTTP(rr1, httptest.NewRequest(http.MethodPut, "/api/memories", bytes.NewBufferString(`{"scope":"shared","id":"sync-doc","title":"Sync Doc","content":"v1","origin_node":"studio-mac"}`)))
+	if rr1.Code != http.StatusOK {
+		t.Fatalf("create expected 200, got %d (%s)", rr1.Code, rr1.Body.String())
+	}
+
+	// Update rev 1 -> rev 2
+	rr2 := httptest.NewRecorder()
+	h.ServeHTTP(rr2, httptest.NewRequest(http.MethodPut, "/api/memories", bytes.NewBufferString(`{"scope":"shared","id":"sync-doc","title":"Sync Doc","content":"v2","base_revision":1,"origin_node":"studio-mac"}`)))
+	if rr2.Code != http.StatusOK {
+		t.Fatalf("update expected 200, got %d (%s)", rr2.Code, rr2.Body.String())
+	}
+
+	// Stale base_revision=1 -> 409 Conflict with preserved conflict_copy
+	rr3 := httptest.NewRecorder()
+	h.ServeHTTP(rr3, httptest.NewRequest(http.MethodPut, "/api/memories", bytes.NewBufferString(`{"scope":"shared","id":"sync-doc","title":"Sync Doc","content":"stale v1 edit","base_revision":1,"origin_node":"gpu-rig"}`)))
+	if rr3.Code != http.StatusConflict {
+		t.Fatalf("stale write expected 409 Conflict, got %d (%s)", rr3.Code, rr3.Body.String())
+	}
+	var conflictBody struct {
+		Current      proto.MemoryDoc `json:"current"`
+		ConflictCopy proto.MemoryDoc `json:"conflict_copy"`
+	}
+	if err := json.Unmarshal(rr3.Body.Bytes(), &conflictBody); err != nil {
+		t.Fatalf("decode 409 body: %v", err)
+	}
+	if conflictBody.Current.Revision != 2 || conflictBody.ConflictCopy.ID == "" {
+		t.Fatalf("unexpected 409 payload: %+v", conflictBody)
+	}
+}

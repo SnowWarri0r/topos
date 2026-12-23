@@ -260,7 +260,7 @@ func (s *Server) initDemo(tempDBPath string) {
 	_ = s.db.SetProjectACL(proto.ProjectACL{Project: "topos", AllowedNodes: []string{"studio-mac", "gpu-rig"}})
 
 	// Seed Scoped Memories
-	_ = s.db.UpsertMemory(proto.MemoryDoc{
+	_, _ = s.db.UpsertMemory(proto.MemoryDoc{
 		ID:         "mesh-conventions",
 		Scope:      "shared",
 		Title:      "Private Mesh Conventions & Alert Policy",
@@ -268,7 +268,7 @@ func (s *Server) initDemo(tempDBPath string) {
 		OriginNode: "studio-mac",
 		UpdatedAt:  now.Add(-45 * time.Minute),
 	})
-	_ = s.db.UpsertMemory(proto.MemoryDoc{
+	_, _ = s.db.UpsertMemory(proto.MemoryDoc{
 		ID:         "gpu-pipeline-notes",
 		Scope:      "project",
 		Project:    "shader-lab",
@@ -277,7 +277,7 @@ func (s *Server) initDemo(tempDBPath string) {
 		OriginNode: "gpu-rig",
 		UpdatedAt:  now.Add(-12 * time.Minute),
 	})
-	_ = s.db.UpsertMemory(proto.MemoryDoc{
+	_, _ = s.db.UpsertMemory(proto.MemoryDoc{
 		ID:         "release-checklist",
 		Scope:      "project",
 		Project:    "topos",
