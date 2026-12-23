@@ -173,11 +173,13 @@ const state = {
   talks: [],
   activeAgent: null,
   agentMode: "pty",
-  snapSource: "visible",
+  snapSource: "recent-unwrapped",
+  snapFirstLoad: true,
   agentPollTimer: null,
   xterm: null,
   fitAddon: null,
   termWS: null,
+  termCleanup: null,
   resizeObserver: null,
   sseConnected: false,
 };
@@ -727,12 +729,30 @@ function ansiToHtml(raw) {
 }
 
 function teardownPTY() {
+  if (state.termCleanup) { try { state.termCleanup(); } catch {} state.termCleanup = null; }
   if (state.resizeObserver) { state.resizeObserver.disconnect(); state.resizeObserver = null; }
   if (state.termWS) { try { state.termWS.close(); } catch {} state.termWS = null; }
   if (state.xterm) { try { state.xterm.dispose(); } catch {} state.xterm = null; }
   state.fitAddon = null;
   const host = $("#m-xterm");
   if (host) host.innerHTML = "";
+}
+
+function sendPTYWheel(dir, ticks = 1, col = 10, row = 10) {
+  const term = state.xterm;
+  const ws = state.termWS;
+  if (!term) return;
+  const count = Math.max(1, Math.min(12, Math.round(ticks)));
+  const isAlt = term.buffer?.active?.type === "alternate";
+  if (isAlt && ws && ws.readyState === WebSocket.OPEN) {
+    const code = dir < 0 ? 64 : 65; // SGR 64=wheel up, 65=wheel down
+    const c = Math.max(1, Math.min(term.cols || 80, col));
+    const r = Math.max(1, Math.min(term.rows || 24, row));
+    const seq = `\x1b[<${code};${c};${r}M`.repeat(count);
+    ws.send(JSON.stringify({ type: "in", data: seq }));
+  } else {
+    term.scrollLines(dir < 0 ? -count * 3 : count * 3);
+  }
 }
 
 function stopSnapPoll() {
@@ -863,22 +883,88 @@ async function startPTY(node, pane) {
       } catch {}
     });
     state.resizeObserver.observe(host);
+
+    // Smooth wheel & mobile touch-swipe scrolling for alternate-screen TUI apps (e.g. herdr agent attach)
+    let wheelAcc = 0;
+    const onWheel = (e) => {
+      if (!state.xterm || state.xterm.buffer?.active?.type !== "alternate") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const px = e.deltaMode === 1 ? e.deltaY * 24 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
+      wheelAcc += px;
+      const step = 28;
+      if (Math.abs(wheelAcc) >= step) {
+        const ticks = Math.min(6, Math.trunc(Math.abs(wheelAcc) / step));
+        const dir = wheelAcc < 0 ? -1 : 1;
+        wheelAcc -= Math.sign(wheelAcc) * ticks * step;
+        const midC = Math.max(2, Math.floor((state.xterm.cols || 80) / 2));
+        const midR = Math.max(2, Math.floor((state.xterm.rows || 24) / 2));
+        sendPTYWheel(dir, ticks, midC, midR);
+      }
+    };
+
+    let touchY = null;
+    let touchAcc = 0;
+    const onTouchStart = (e) => {
+      if (e.touches.length === 1) {
+        touchY = e.touches[0].clientY;
+        touchAcc = 0;
+      } else {
+        touchY = null;
+      }
+    };
+    const onTouchMove = (e) => {
+      if (touchY === null || e.touches.length !== 1) return;
+      e.preventDefault();
+      const y = e.touches[0].clientY;
+      const dy = y - touchY; // finger down (dy > 0) = natural scroll UP into history
+      touchY = y;
+      touchAcc += dy;
+      const step = 22;
+      if (Math.abs(touchAcc) >= step) {
+        const ticks = Math.min(5, Math.trunc(Math.abs(touchAcc) / step));
+        const dir = touchAcc > 0 ? -1 : 1;
+        touchAcc -= Math.sign(touchAcc) * ticks * step;
+        const midC = Math.max(2, Math.floor((state.xterm?.cols || 80) / 2));
+        const midR = Math.max(2, Math.floor((state.xterm?.rows || 24) / 2));
+        sendPTYWheel(dir, ticks, midC, midR);
+      }
+    };
+    const onTouchEnd = () => { touchY = null; touchAcc = 0; };
+
+    host.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    host.addEventListener("touchstart", onTouchStart, { passive: true });
+    host.addEventListener("touchmove", onTouchMove, { passive: false });
+    host.addEventListener("touchend", onTouchEnd, { passive: true });
+    host.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    state.termCleanup = () => {
+      host.removeEventListener("wheel", onWheel, { capture: true });
+      host.removeEventListener("touchstart", onTouchStart);
+      host.removeEventListener("touchmove", onTouchMove);
+      host.removeEventListener("touchend", onTouchEnd);
+      host.removeEventListener("touchcancel", onTouchEnd);
+    };
   });
 }
 
 function startSnapPoll(node, pane) {
   stopSnapPoll();
+  state.snapFirstLoad = true;
   const poll = async () => {
     if (!state.activeAgent || state.agentMode !== "snap") return;
     try {
+      const lines = state.snapSource === "visible" ? 120 : 400;
       const res = await api(`/api/agents/${encodeURIComponent(node)}/read`, {
         method: "POST",
-        body: JSON.stringify({ target: pane, lines: 160, source: state.snapSource, format: "ansi" }),
+        body: JSON.stringify({ target: pane, lines, source: state.snapSource, format: "ansi" }),
       });
       const el = $("#m-term-out");
-      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+      const atBottom = state.snapFirstLoad || (el.scrollHeight - el.scrollTop - el.clientHeight < 60);
+      const prevTop = el.scrollTop;
       el.innerHTML = ansiToHtml(res.output || t("noOutput"));
       if (atBottom) el.scrollTop = el.scrollHeight;
+      else el.scrollTop = prevTop;
+      state.snapFirstLoad = false;
     } catch (e) {
       $("#m-term-out").textContent = t("readErr") + e.message;
     }
@@ -926,6 +1012,18 @@ $("#m-src-recent").onclick = () => {
 document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
   btn.onclick = async () => {
     if (!state.activeAgent) return;
+    if (btn.dataset.scroll) {
+      const dir = btn.dataset.scroll === "up" ? -1 : 1;
+      if (state.agentMode === "pty") {
+        const midC = Math.max(2, Math.floor((state.xterm?.cols || 80) / 2));
+        const midR = Math.max(2, Math.floor((state.xterm?.rows || 24) / 2));
+        sendPTYWheel(dir, 8, midC, midR);
+      } else {
+        const el = $("#m-term-out");
+        if (el) el.scrollTop += dir * Math.max(160, Math.floor(el.clientHeight * 0.75));
+      }
+      return;
+    }
     if (state.agentMode === "pty" && state.termWS && state.termWS.readyState === WebSocket.OPEN) {
       const seq = btn.dataset.seq
         .replace(/\\r/g, "\r")
