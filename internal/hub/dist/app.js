@@ -207,6 +207,11 @@ const state = {
   sseConnected: false,
 };
 
+const SVG_IMG = `<svg class="ico-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
+const SVG_SPIN = `<svg class="ico-sm spin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
+const SVG_BAT = `<svg class="ico-xs" viewBox="0 0 24 24"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>`;
+const SVG_BAT_CHG = `<svg class="ico-xs" viewBox="0 0 24 24"><path d="M5 18H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.19M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3.19"/><line x1="23" y1="13" x2="23" y2="11"/><polyline points="11 6 7 12 13 12 9 18"/></svg>`;
+
 const t = (k) => (I18N[state.lang] || I18N.en)[k] || I18N.en[k] || k;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -417,7 +422,7 @@ function renderFleet() {
       `).join("")}
 
       <div class="sub-strip">
-        ${m.battery ? `<span class="pill ${m.battery.percent < 20 ? "pill-amber" : "pill-green"}">🔋 ${m.battery.percent}% ${m.battery.charging ? "⚡" : ""}</span>` : ""}
+        ${m.battery ? `<span class="pill pill-ico ${m.battery.percent < 20 ? "pill-amber" : "pill-green"}">${m.battery.charging ? SVG_BAT_CHG : SVG_BAT} ${m.battery.percent}%</span>` : ""}
         ${peers.map((p) => `<span class="pill">${esc(p.hostname)} ${p.lat_ms ? p.lat_ms + "ms" : p.cost}</span>`).join("")}
       </div>
 
@@ -1150,7 +1155,7 @@ async function uploadImageFile(file) {
     return;
   }
   const btn = $("#m-img-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+  if (btn) { btn.disabled = true; btn.innerHTML = SVG_SPIN; }
   setUploadStatus(t("uploadingImg"), false);
   try {
     const dataUrl = await new Promise((resolve, reject) => {
@@ -1175,11 +1180,11 @@ async function uploadImageFile(file) {
       inp.focus();
     }
     const kb = Math.max(1, Math.round((res.size || file.size) / 1024));
-    setUploadStatus(`✓ ${t("uploadOk")}${remotePath} (${kb} KB)`, false);
+    setUploadStatus(`${t("uploadOk")}${remotePath} (${kb} KB)`, false);
   } catch (e) {
     setUploadStatus(t("uploadErr") + e.message, true);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "🖼"; }
+    if (btn) { btn.disabled = false; btn.innerHTML = SVG_IMG; }
   }
 }
 

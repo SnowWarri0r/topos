@@ -360,7 +360,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); }
   overflow-x: auto;
 }
 .quick-keys button {
-  padding: 6px 12px;
+  padding: 6px 11px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -369,7 +369,36 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); }
   font-size: 12px;
   cursor: pointer;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
+.ico, .ico-sm, .ico-xs {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.ico { width: 18px; height: 18px; }
+.ico-sm { width: 16px; height: 16px; }
+.ico-xs { width: 13px; height: 13px; }
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+}
+.pill-ico {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 0.9s linear infinite; }
 .quick-keys button.danger { color: var(--red); border-color: rgba(248,113,113,0.45); }
 .quick-keys button.warn { color: var(--amber); border-color: rgba(251,191,36,0.45); }
 .quick-keys button.accent { color: var(--purple); border-color: rgba(167,139,250,0.45); }
