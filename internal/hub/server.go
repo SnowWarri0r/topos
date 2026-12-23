@@ -44,7 +44,7 @@ type stationConn struct {
 func (sc *stationConn) Send(msg proto.WSMessage) error {
 	sc.writeMu.Lock()
 	defer sc.writeMu.Unlock()
-	_ = sc.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	_ = sc.conn.SetWriteDeadline(time.Now().Add(25 * time.Second))
 	return sc.conn.WriteJSON(msg)
 }
 
@@ -751,7 +751,11 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	node, action := parts[0], parts[1]
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	maxBytes := int64(1 << 20)
+	if action == "upload" {
+		maxBytes = 24 << 20
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, maxBytes))
 
 	ctx, cancel := context.WithTimeout(r.Context(), 95*time.Second)
 	defer cancel()
@@ -780,6 +784,17 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		method, payload = "agent.send_keys", req
+	case "upload":
+		var req proto.AgentUploadReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.DataB64) == "" {
+			writeJSON(w, 400, map[string]string{"error": "data_b64 is required"})
+			return
+		}
+		method, payload = "agent.upload_image", req
 	default:
 		writeJSON(w, 404, map[string]string{"error": "unknown action"})
 		return

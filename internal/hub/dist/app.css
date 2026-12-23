@@ -370,7 +370,26 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); }
   cursor: pointer;
   flex-shrink: 0;
 }
-.quick-keys button.danger { color: var(--red); border-color: rgba(248,113,113,0.4); }
+.quick-keys button.danger { color: var(--red); border-color: rgba(248,113,113,0.45); }
+.quick-keys button.warn { color: var(--amber); border-color: rgba(251,191,36,0.45); }
+.quick-keys button.accent { color: var(--purple); border-color: rgba(167,139,250,0.45); }
+
+.upload-status {
+  padding: 6px 12px;
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: var(--green);
+  background: rgba(52,211,153,0.08);
+  border-top: 1px solid rgba(52,211,153,0.28);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upload-status.err {
+  color: var(--red);
+  background: rgba(248,113,113,0.08);
+  border-top-color: rgba(248,113,113,0.28);
+}
 
 .prompt-bar {
   display: flex;

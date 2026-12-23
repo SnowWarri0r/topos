@@ -70,7 +70,7 @@ go run ./cmd/topos --demo
   - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线，支持磁盘告急 / GPU 高温 / Agent 等待确认 / 跨机审批推送到 [ntfy](https://ntfy.sh/)。
 - **零侵入桥接 Herdr 与 `tmux` + 手机端实时切入终端**
   - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），自动识别 `claude` / `codex` / `agy`（Antigravity CLI）/ `opencode` / `aider` / `gemini` 等编程 Agent 与普通 shell，完整保留 Workspace / Session 名称。
-  - **实时 PTY 切入（macOS / Linux）**：离线内嵌 `xterm.js`，经 WebSocket 直连 `herdr agent attach --takeover` 或 `tmux attach-session`，支持手机划屏 / 触控板滚轮翻历史与一键 `⇞/⇟` 翻页，关闭弹窗安全 detach 绝不影响后台 Agent。
+  - **实时 PTY 切入（macOS / Linux）**：离线内嵌 `xterm.js`，经 WebSocket 直连 `herdr agent attach --takeover` 或 `tmux attach-session`，支持手机划屏 / 触控板翻历史、一键 `Esc` / `Ctrl+C` 打断、`Alt+M`（`agy`）、`Ctrl+↵`（Codex / Claude Code）、`⇧Tab`、`⇞/⇟` 快捷键，以及 **`🖼` 手机选图/桌面粘贴直传目标电脑**（自动存到远端 `~/.topos/uploads/` 并回填路径到输入框），关闭弹窗安全 detach 绝不影响后台 Agent。
   - **真彩色 ANSI 快照模式（全平台，Windows 自动启用）**：默认 400 行 `History` 历史回溯，完整支持 16/256/24-bit RGB 颜色、手机快捷按键栏与 `send-text` 直发输入。
   - **离线内嵌全套终端符号字体**：内置 `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` 并在初始化前强制预加载，手机与桌面浏览器零方块乱码。
 - **显式 Opt-In 三层记忆隔离与共享（FTS5 全文检索 + 冲突保护）**

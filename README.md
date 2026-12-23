@@ -116,7 +116,7 @@ flowchart TB
 ### 2. Multi-Machine Agent Terminals (`Herdr` + `tmux` · `Live PTY` + `ANSI Snapshot`)
 - **Works with Herdr, `tmux`, or both simultaneously** (`--backend auto`): automatically merges `herdr` workspaces/tabs and `tmux` sessions/windows, auto-classifying `claude`, `codex`, `agy` (Antigravity CLI), `opencode`, `aider`, `gemini`, `goose`, and regular shell panes.
 - **Live PTY Mode** (macOS / Linux): Connects `xterm.js` over WebSocket directly to `herdr agent attach --takeover` or `tmux attach-session` via `creack/pty`. Closing the modal cleanly detaches without touching the underlying agent.
-- **Mobile & Trackpad Scrollback**: Translates vertical phone swipes and high-resolution trackpad scrolling into SGR mouse-wheel sequences for alternate-screen TUIs, plus one-tap `⇞ Up` / `⇟ Dn` page keys.
+- **Mobile & Trackpad Scrollback + Agent Shortcuts + Image Upload**: Translates vertical phone swipes and high-resolution trackpad scrolling into SGR mouse-wheel sequences, adds one-tap `Esc` / `Ctrl+C` (interrupt), `Alt+M` (`agy`), `Ctrl+↵` (`codex` / `claude`), `⇧Tab`, and `⇞/⇟` keys, plus `🖼` photo upload / clipboard paste that saves images directly to `~/.topos/uploads/` on the target machine and injects the remote path into your prompt.
 - **ANSI Snapshot Mode** (all OS, auto-selected on Windows): Full 16/256/24-bit RGB ANSI renderer defaulting to 400-line `History` scrollback, selectable text, mobile quick-keys, and raw text injection so even busy (`working`) sessions accept input.
 - **Offline Symbol Fonts**: Bundles `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` inside the binary and force-loads them via `FontFace.load()` before xterm builds its glyph atlas — zero tofu boxes (`□`) on iOS, Android, macOS, or Windows.
 

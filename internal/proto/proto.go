@@ -129,6 +129,17 @@ type AgentSendKeysReq struct {
 	Keys   []string `json:"keys"`
 }
 
+type AgentUploadReq struct {
+	Filename string `json:"filename"`
+	DataB64  string `json:"data_b64"`
+}
+
+type AgentUploadResp struct {
+	Path     string `json:"path"`
+	Filename string `json:"filename"`
+	Size     int    `json:"size"`
+}
+
 // Interactive PTY relay messages multiplexed over Hub <-> Station WS
 type TermOpen struct {
 	SessionID string `json:"session_id"`

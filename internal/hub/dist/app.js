@@ -80,6 +80,11 @@ const I18N = {
     ptyErr: "PTY connection failed, switched to snapshot",
     readErr: "Read failed: ",
     noOutput: "(no output)",
+    uploadingImg: "Uploading image to remote machine...",
+    uploadOk: "Uploaded → ",
+    uploadErr: "Image upload failed: ",
+    uploadTooLarge: "Image exceeds 15 MB limit",
+    uploadBtnTitle: "Upload image (or paste into input)",
   },
   zh: {
     langBtn: "EN",
@@ -162,6 +167,11 @@ const I18N = {
     ptyErr: "PTY 连接失败，切回快照",
     readErr: "读取失败: ",
     noOutput: "(无输出)",
+    uploadingImg: "正在上传图片到目标机器...",
+    uploadOk: "已上传 → ",
+    uploadErr: "图片上传失败: ",
+    uploadTooLarge: "图片不能超过 15 MB",
+    uploadBtnTitle: "上传图片到目标电脑（也支持直接粘贴截图）",
   },
 };
 
@@ -216,6 +226,7 @@ function applyStaticLang() {
   $("#m-refresh").textContent = t("refresh");
   $("#m-prompt-input").placeholder = t("promptPh");
   $("#m-prompt-send").textContent = t("send");
+  if ($("#m-img-btn")) $("#m-img-btn").title = t("uploadBtnTitle");
   $("#auth-title").textContent = t("authTitle");
   $("#auth-sub").textContent = t("authSub");
   $("#auth-btn").textContent = t("unlock");
@@ -899,6 +910,23 @@ async function startPTY(node, pane) {
       }
     });
 
+    // Forward Ctrl+Enter (CSI-u) and Alt+M cleanly from physical keyboards in browser
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type !== "keydown") return true;
+      if (ws.readyState !== WebSocket.OPEN) return true;
+      if (ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key === "Enter") {
+        ev.preventDefault();
+        ws.send(JSON.stringify({ type: "in", data: "\x1b[13;5u" }));
+        return false;
+      }
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && (ev.key === "m" || ev.key === "M")) {
+        ev.preventDefault();
+        ws.send(JSON.stringify({ type: "in", data: "\x1bm" }));
+        return false;
+      }
+      return true;
+    });
+
     ws.onopen = () => {
       term.focus();
       ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
@@ -1042,8 +1070,82 @@ function closeAgentModal() {
   state.activeAgent = null;
   stopSnapPoll();
   teardownPTY();
+  const up = $("#m-upload-status");
+  if (up) { up.classList.add("hidden"); up.textContent = ""; }
   $("#agent-modal").classList.add("hidden");
 }
+
+function setUploadStatus(text, isErr = false) {
+  const el = $("#m-upload-status");
+  if (!el) return;
+  if (!text) {
+    el.classList.add("hidden");
+    el.textContent = "";
+    return;
+  }
+  el.textContent = text;
+  el.classList.toggle("err", isErr);
+  el.classList.remove("hidden");
+}
+
+async function uploadImageFile(file) {
+  if (!state.activeAgent || !file) return;
+  if (file.size > 15 * 1024 * 1024) {
+    setUploadStatus(t("uploadTooLarge"), true);
+    return;
+  }
+  const btn = $("#m-img-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+  setUploadStatus(t("uploadingImg"), false);
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("file read failed"));
+      reader.readAsDataURL(file);
+    });
+    const res = await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/upload`, {
+      method: "POST",
+      body: JSON.stringify({
+        filename: file.name || "pasted-image.png",
+        data_b64: dataUrl,
+      }),
+    });
+    const remotePath = res.path || "";
+    const formatted = /\s/.test(remotePath) ? `"${remotePath}"` : remotePath;
+    const inp = $("#m-prompt-input");
+    if (inp && formatted) {
+      const cur = inp.value.trim();
+      inp.value = cur ? `${cur} ${formatted} ` : `${formatted} `;
+      inp.focus();
+    }
+    const kb = Math.max(1, Math.round((res.size || file.size) / 1024));
+    setUploadStatus(`✓ ${t("uploadOk")}${remotePath} (${kb} KB)`, false);
+  } catch (e) {
+    setUploadStatus(t("uploadErr") + e.message, true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "🖼"; }
+  }
+}
+
+$("#m-img-btn").onclick = () => $("#m-img-file")?.click();
+$("#m-img-file").onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (file) await uploadImageFile(file);
+};
+$("#m-prompt-input").addEventListener("paste", async (e) => {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.type && item.type.startsWith("image/")) {
+      e.preventDefault();
+      const file = item.getAsFile();
+      if (file) await uploadImageFile(file);
+      return;
+    }
+  }
+});
 
 $("#m-close").onclick = closeAgentModal;
 $("#m-mode-pty").onclick = () => setAgentMode("pty");
@@ -1101,6 +1203,7 @@ $("#m-prompt-form").onsubmit = async (e) => {
   const text = inp.value;
   if (!text.trim()) return;
   inp.value = "";
+  setUploadStatus("");
   if (state.agentMode === "pty" && state.termWS && state.termWS.readyState === WebSocket.OPEN) {
     state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
     if (state.xterm) state.xterm.focus();

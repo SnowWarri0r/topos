@@ -402,6 +402,21 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 		b, _ := json.Marshal(map[string]bool{"ok": true})
 		return b, nil
 
+	case "agent.upload_image":
+		var req proto.AgentUploadReq
+		_ = json.Unmarshal(rawIn, &req)
+		rawBytes, _ := base64.StdEncoding.DecodeString(req.DataB64)
+		fname := strings.TrimSpace(req.Filename)
+		if fname == "" {
+			fname = "image.png"
+		}
+		b, _ := json.Marshal(proto.AgentUploadResp{
+			Path:     fmt.Sprintf("/tmp/topos-demo-uploads/%s-%s", nodeName, fname),
+			Filename: fname,
+			Size:     len(rawBytes),
+		})
+		return b, nil
+
 	case "memory.list_local":
 		var req struct {
 			Q string `json:"q"`

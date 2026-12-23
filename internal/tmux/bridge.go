@@ -225,9 +225,14 @@ func (b *Bridge) PromptAgent(ctx context.Context, target, text string, wait bool
 }
 
 func mapTmuxKey(key string) string {
-	switch strings.ToLower(strings.TrimSpace(key)) {
+	k := strings.ToLower(strings.TrimSpace(key))
+	switch k {
 	case "enter", "return":
 		return "Enter"
+	case "ctrl+enter", "c-enter":
+		return "C-Enter"
+	case "shift+enter", "s-enter":
+		return "S-Enter"
 	case "up":
 		return "Up"
 	case "down":
@@ -238,6 +243,8 @@ func mapTmuxKey(key string) string {
 		return "Right"
 	case "tab":
 		return "Tab"
+	case "shift+tab", "s-tab", "btab":
+		return "BTab"
 	case "esc", "escape":
 		return "Escape"
 	case "ctrl+c", "c-c":
@@ -246,11 +253,19 @@ func mapTmuxKey(key string) string {
 		return "C-d"
 	case "ctrl+l", "c-l":
 		return "C-l"
+	case "alt+m", "m-m":
+		return "M-m"
 	case "space":
 		return "Space"
 	case "backspace", "bspace":
 		return "BSpace"
 	default:
+		if strings.HasPrefix(k, "alt+") && len(k) == 5 {
+			return "M-" + k[4:]
+		}
+		if strings.HasPrefix(k, "ctrl+") && len(k) == 6 {
+			return "C-" + k[5:]
+		}
 		return key
 	}
 }

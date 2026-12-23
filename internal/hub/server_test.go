@@ -211,3 +211,19 @@ func TestMemoryHTTPConflictReturns409(t *testing.T) {
 		t.Fatalf("unexpected 409 payload: %+v", conflictBody)
 	}
 }
+
+func TestAgentUploadImageEndpoint(t *testing.T) {
+	srv := newTestDemoServer(t, "", nil)
+	h := srv.Routes()
+
+	body := `{"filename":"bug.png","data_b64":"aGVsbG8="}`
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/api/agents/studio-mac/upload", bytes.NewBufferString(body)))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("upload expected 200, got %d (%s)", rr.Code, rr.Body.String())
+	}
+	var resp proto.AgentUploadResp
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil || resp.Size != 5 || resp.Path == "" {
+		t.Fatalf("unexpected upload resp: %+v err=%v", resp, err)
+	}
+}

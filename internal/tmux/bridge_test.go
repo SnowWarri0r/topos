@@ -65,15 +65,18 @@ func TestBuildCaptureArgs(t *testing.T) {
 
 func TestMapTmuxKey(t *testing.T) {
 	cases := map[string]string{
-		"enter":  "Enter",
-		"up":     "Up",
-		"down":   "Down",
-		"left":   "Left",
-		"right":  "Right",
-		"tab":    "Tab",
-		"esc":    "Escape",
-		"ctrl+c": "C-c",
-		"y":      "y",
+		"enter":      "Enter",
+		"ctrl+enter": "C-Enter",
+		"shift+tab":  "BTab",
+		"alt+m":      "M-m",
+		"up":         "Up",
+		"down":       "Down",
+		"left":       "Left",
+		"right":      "Right",
+		"tab":        "Tab",
+		"esc":        "Escape",
+		"ctrl+c":     "C-c",
+		"y":          "y",
 	}
 	for in, want := range cases {
 		if got := mapTmuxKey(in); got != want {

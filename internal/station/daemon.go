@@ -2,11 +2,14 @@ package station
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -115,7 +118,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	sendJSON := func(msg proto.WSMessage) error {
 		writeMu.Lock()
 		defer writeMu.Unlock()
-		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		_ = conn.SetWriteDeadline(time.Now().Add(25 * time.Second))
 		return conn.WriteJSON(msg)
 	}
 
@@ -280,6 +283,11 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 				result = map[string]bool{"ok": true}
 			}
 		}
+	case "agent.upload_image":
+		var p proto.AgentUploadReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			result, err = saveUploadedImage(p)
+		}
 	case "memory.list_local":
 		var p struct {
 			Q string `json:"q"`
@@ -336,4 +344,66 @@ func (d *Daemon) applyMemorySync(raw json.RawMessage) {
 		}
 		_, _ = d.memStore.Write(doc)
 	}
+}
+
+var uploadNameBadRe = regexp.MustCompile(`[^a-zA-Z0-9._\-]+`)
+
+func sanitizeUploadFilename(raw string) string {
+	base := filepath.Base(strings.TrimSpace(raw))
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		base = "image.png"
+	}
+	ext := strings.ToLower(filepath.Ext(base))
+	allowedExts := map[string]bool{
+		".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true, ".heic": true,
+	}
+	if !allowedExts[ext] {
+		ext = ".png"
+	}
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	stem = uploadNameBadRe.ReplaceAllString(stem, "-")
+	stem = strings.Trim(stem, ".-_")
+	if stem == "" {
+		stem = "image"
+	}
+	if len(stem) > 48 {
+		stem = stem[:48]
+	}
+	return stem + ext
+}
+
+func saveUploadedImage(req proto.AgentUploadReq) (proto.AgentUploadResp, error) {
+	b64 := strings.TrimSpace(req.DataB64)
+	if idx := strings.Index(b64, ","); idx >= 0 && strings.HasPrefix(b64[:idx], "data:") {
+		b64 = b64[idx+1:]
+	}
+	data, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return proto.AgentUploadResp{}, fmt.Errorf("invalid base64 image: %w", err)
+	}
+	if len(data) == 0 {
+		return proto.AgentUploadResp{}, fmt.Errorf("empty image payload")
+	}
+	const maxSize = 15 << 20
+	if len(data) > maxSize {
+		return proto.AgentUploadResp{}, fmt.Errorf("image exceeds 15 MB limit")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		home = os.TempDir()
+	}
+	dir := filepath.Join(home, ".topos", "uploads")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return proto.AgentUploadResp{}, err
+	}
+	fname := fmt.Sprintf("%s-%s", time.Now().Format("20060102-150405"), sanitizeUploadFilename(req.Filename))
+	fullPath := filepath.Join(dir, fname)
+	if err := os.WriteFile(fullPath, data, 0o644); err != nil {
+		return proto.AgentUploadResp{}, err
+	}
+	return proto.AgentUploadResp{
+		Path:     fullPath,
+		Filename: fname,
+		Size:     len(data),
+	}, nil
 }
