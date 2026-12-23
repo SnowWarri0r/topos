@@ -1,0 +1,100 @@
+<p align="center">
+  <img src="docs/logo.svg" alt="Topos Logo" width="84" />
+</p>
+
+<h1 align="center">Topos</h1>
+
+<p align="center">
+  <strong>纯私有内网的多设备硬件监控、Herdr 实时交互终端、三层隔离/共享记忆与受控跨机 Agent 协作面板。</strong>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>简体中文</b>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-60a5fa?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/go-1.24%2B-34d399?style=flat-square" alt="Go 1.24+" />
+  <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20PWA-a78bfa?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/network-纯私有内网-1e293b?style=flat-square" alt="Private Mesh Only" />
+  <img src="https://img.shields.io/badge/MCP-内置%20Stdio-fbbf24?style=flat-square" alt="MCP Built-in" />
+</p>
+
+---
+
+**Topos** 运行在你自己的加密虚拟局域网（如 [EasyTier](https://easytier.cn/)、Tailscale 或 WireGuard）内，把多台电脑与手机浏览器整合成一套轻量自托管控制台：**公网零端口暴露**、**零第三方云控**、**单二进制免依赖**（内嵌移动端优先 PWA，支持右上角一键切换 `EN / 中文`）。
+
+## 核心特性
+
+- **Fleet 硬件监控与告警**
+  - 实时采集 CPU、负载、内存/Swap、磁盘余量、实时网速、EasyTier peer 延迟、macOS 电池与内存压力、Windows/Linux NVIDIA GPU（`nvidia-smi` 利用率 / 显存 / 温度 / 功耗）。
+  - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线，支持磁盘告急 / GPU 高温 / Agent 等待确认 / 跨机审批推送到 [ntfy](https://ntfy.sh/)。
+- **零侵入桥接 Herdr + 手机端实时切入终端**
+  - 自动聚合多台机器上由 [Herdr](https://herdr.dev/) 托管的 `claude` / `codex` 等 Agent 会话，完整保留你在 Herdr 里设置的 Workspace 名称与编号。
+  - **实时 PTY 切入（macOS / Linux）**：离线内嵌 `xterm.js`，经 WebSocket 直连 `herdr agent attach`，关闭弹窗自动安全 detach，绝不影响后台运行中的 Agent。
+  - **真彩色 ANSI 快照模式（全平台，Windows 自动启用）**：完整支持 16/256/24-bit RGB 颜色、`当前屏幕 / 滚动历史` 切换、手机快捷按键栏（`Enter / 方向键 / Tab / Esc / Ctrl+C`）及 `send-text` 直发输入。
+  - **离线内嵌全套终端符号字体**：内置 `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` 并在初始化前强制预加载，手机与桌面浏览器零方块乱码。
+- **显式 Opt-In 三层记忆隔离与共享**
+  - **绝不扫描或上传**设备原有的 `~/.claude/projects/.../memory/`。
+  - 仅管理 `~/mesh-memory/` 下显式写入的 Markdown 笔记：
+    - `local/`：严格单机隔离，永不上传 Hub；
+    - `projects/<名>/`：按设备白名单（Project ACL）同步，例如只在家用双机之间共享，彻底隔离工作电脑；
+    - `shared/`：显式全设备与手机端共享。
+- **带安全阀的跨机 Agent 互聊（`toposd mcp`）**
+  - 内置 stdio MCP Server（`topos_fleet_status`、`topos_agent_read`、`topos_ask_agent`、`topos_memory_search`、`topos_memory_write`）。
+  - 自带 **`max_hops` 轮次熔断**（默认 6 跳防死循环）与**受保护节点人工审批闸门**（`--approval-nodes work-laptop`，跨机请求会先挂起并推手机，点击「批准」才放行）。
+
+## 编译与部署
+
+需要 Go 1.24+（`CGO_ENABLED=0`，无需 Node.js 构建步骤）：
+
+```bash
+git clone https://github.com/SnowWarri0r/topos.git
+cd topos
+
+make build        # 编译本机版本 -> ./bin/topos 与 ./bin/toposd
+make build-all    # 交叉编译 darwin/arm64, linux/amd64, windows/amd64
+```
+
+### 1. 在私有内网节点启动 Hub
+
+```bash
+export TOPOS_TOKEN="$(openssl rand -hex 24)"
+
+./bin/topos \
+  --listen 10.100.0.1:9400 \
+  --db ~/.topos/hub.db \
+  --ui-trust-cidrs 10.100.0.0/24 \
+  --approval-nodes work-laptop \
+  --ntfy-url "https://ntfy.example.com/alerts" \
+  --ntfy-token "$NTFY_TOKEN"
+```
+
+### 2. 在各台电脑启动 `toposd`
+
+```bash
+export TOPOS_TOKEN="<同上口令>"
+
+./bin/toposd run \
+  --hub ws://10.100.0.1:9400/ws/station \
+  --name home-mac \
+  --interval 3
+```
+
+手机或电脑连上私有内网后，浏览器访问 `http://10.100.0.1:9400` 即可使用（iOS Safari / Android Chrome 可「添加到主屏幕」作为独立 PWA）。
+
+### 3. 接入 Claude Code / Codex / Antigravity MCP
+
+```bash
+# Claude Code
+claude mcp add -s user topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --node home-mac
+
+# Codex
+codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --node home-mac
+```
+
+完整 CLI 参数说明请参阅英文版 [README.md](README.md#cli-reference)。
+
+## 开源协议
+
+MIT — 详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

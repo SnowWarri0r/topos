@@ -1,0 +1,210 @@
+package proto
+
+import (
+	"encoding/json"
+	"time"
+)
+
+type StationHello struct {
+	NodeName     string   `json:"node_name"`
+	OS           string   `json:"os"`
+	Arch         string   `json:"arch"`
+	EasyTierIP   string   `json:"easytier_ip,omitempty"`
+	Hostname     string   `json:"hostname"`
+	HasHerdr     bool     `json:"has_herdr"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Version      string   `json:"version"`
+}
+
+type DiskInfo struct {
+	Mount       string  `json:"mount"`
+	TotalGB     float64 `json:"total_gb"`
+	FreeGB      float64 `json:"free_gb"`
+	UsedPercent float64 `json:"used_percent"`
+}
+
+type GPUInfo struct {
+	Name        string  `json:"name"`
+	UtilPercent float64 `json:"util_percent"`
+	MemUsedMB   float64 `json:"mem_used_mb"`
+	MemTotalMB  float64 `json:"mem_total_mb"`
+	TempC       float64 `json:"temp_c"`
+	PowerW      float64 `json:"power_w"`
+}
+
+type BatteryInfo struct {
+	Percent  float64 `json:"percent"`
+	Charging bool    `json:"charging"`
+	Plugged  bool    `json:"plugged"`
+}
+
+type EasyTierPeer struct {
+	Hostname string  `json:"hostname"`
+	IPv4     string  `json:"ipv4"`
+	Cost     string  `json:"cost"`
+	LatMS    float64 `json:"lat_ms"`
+	LossRate string  `json:"loss_rate"`
+	Tunnel   string  `json:"tunnel"`
+}
+
+type HardwareMetrics struct {
+	Timestamp     int64          `json:"ts"`
+	CPUPercent    float64        `json:"cpu_percent"`
+	CPUCores      int            `json:"cpu_cores"`
+	Load1         float64        `json:"load1,omitempty"`
+	MemUsedGB     float64        `json:"mem_used_gb"`
+	MemTotalGB    float64        `json:"mem_total_gb"`
+	MemPercent    float64        `json:"mem_percent"`
+	SwapPercent   float64        `json:"swap_percent,omitempty"`
+	Disk          DiskInfo       `json:"disk"`
+	NetRxKBps     float64        `json:"net_rx_kbps"`
+	NetTxKBps     float64        `json:"net_tx_kbps"`
+	UptimeSec     uint64         `json:"uptime_sec"`
+	ThermalState  string         `json:"thermal_state,omitempty"`
+	Battery       *BatteryInfo   `json:"battery,omitempty"`
+	GPUs          []GPUInfo      `json:"gpus,omitempty"`
+	EasyTierPeers []EasyTierPeer `json:"easytier_peers,omitempty"`
+}
+
+type AgentInfo struct {
+	NodeName       string `json:"node_name"`
+	Agent          string `json:"agent"`
+	Status         string `json:"status"`
+	PaneID         string `json:"pane_id"`
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	WorkspaceLabel string `json:"workspace_label,omitempty"`
+	WorkspaceNum   int    `json:"workspace_num,omitempty"`
+	TabID          string `json:"tab_id,omitempty"`
+	TabLabel       string `json:"tab_label,omitempty"`
+	Cwd            string `json:"cwd,omitempty"`
+	Title          string `json:"title,omitempty"`
+	SessionID      string `json:"session_id,omitempty"`
+	Focused        bool   `json:"focused,omitempty"`
+	StateChangeSeq int64  `json:"state_change_seq,omitempty"`
+}
+
+type StationSnapshot struct {
+	NodeName string          `json:"node_name"`
+	Metrics  HardwareMetrics `json:"metrics"`
+	Agents   []AgentInfo     `json:"agents"`
+}
+
+// WSMessage is the wire envelope between Hub and Station daemons.
+type WSMessage struct {
+	Type    string          `json:"type"` // hello, snapshot, rpc_req, rpc_resp, mem_push, ping, pong
+	ID      string          `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+	Error   string          `json:"error,omitempty"`
+}
+
+// RPC payloads
+type AgentReadReq struct {
+	Target string `json:"target"`
+	Lines  int    `json:"lines"`
+	Source string `json:"source,omitempty"` // visible | recent | recent-unwrapped
+	Format string `json:"format,omitempty"` // ansi | text
+}
+
+type AgentReadResp struct {
+	Output string `json:"output"`
+}
+
+type AgentPromptReq struct {
+	Target     string `json:"target"`
+	Text       string `json:"text"`
+	Wait       bool   `json:"wait,omitempty"`
+	TimeoutSec int    `json:"timeout_sec,omitempty"`
+	Raw        bool   `json:"raw,omitempty"` // use pane send-text + enter so even working panes accept input
+}
+
+type AgentPromptResp struct {
+	OK     bool   `json:"ok"`
+	Output string `json:"output,omitempty"`
+}
+
+type AgentSendKeysReq struct {
+	Target string   `json:"target"`
+	Keys   []string `json:"keys"`
+}
+
+// Interactive PTY relay messages multiplexed over Hub <-> Station WS
+type TermOpen struct {
+	SessionID string `json:"session_id"`
+	Target    string `json:"target"`
+	Cols      uint16 `json:"cols"`
+	Rows      uint16 `json:"rows"`
+}
+
+type TermData struct {
+	SessionID string `json:"session_id"`
+	DataB64   string `json:"data_b64"`
+}
+
+type TermResize struct {
+	SessionID string `json:"session_id"`
+	Cols      uint16 `json:"cols"`
+	Rows      uint16 `json:"rows"`
+}
+
+type TermClose struct {
+	SessionID string `json:"session_id"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// MemoryDoc represents a memory note in one of 3 explicit scopes:
+// - local: strictly device-only, NEVER leaves the station unless explicitly viewed via RPC
+// - project: synced ONLY to whitelisted stations for this project
+// - shared: synced across all stations and mobile UI
+type MemoryDoc struct {
+	ID         string    `json:"id"`
+	Scope      string    `json:"scope"` // local | project | shared
+	Project    string    `json:"project,omitempty"`
+	NodeName   string    `json:"node_name,omitempty"` // populated for local scope
+	Title      string    `json:"title"`
+	Content    string    `json:"content"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	OriginNode string    `json:"origin_node,omitempty"`
+}
+
+type ProjectACL struct {
+	Project      string   `json:"project"`
+	AllowedNodes []string `json:"allowed_nodes"`
+}
+
+// TalkMessage records cross-device Agent-to-Agent collaboration.
+type TalkMessage struct {
+	ID        string    `json:"id"`
+	Room      string    `json:"room"`
+	FromNode  string    `json:"from_node"`
+	FromAgent string    `json:"from_agent"`
+	ToNode    string    `json:"to_node"`
+	ToAgent   string    `json:"to_agent"` // pane_id or "auto"
+	Content   string    `json:"content"`
+	Reply     string    `json:"reply,omitempty"`
+	Status    string    `json:"status"` // pending_approval | running | done | denied | failed
+	Hops      int       `json:"hops"`
+	MaxHops   int       `json:"max_hops"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type NodeStatusView struct {
+	Hello      StationHello     `json:"hello"`
+	Online     bool             `json:"online"`
+	LastSeen   time.Time        `json:"last_seen"`
+	Metrics    *HardwareMetrics `json:"metrics,omitempty"`
+	AgentCount int              `json:"agent_count"`
+	Agents     []AgentInfo      `json:"agents,omitempty"`
+}
+
+type MetricPoint struct {
+	TS         int64   `json:"ts"`
+	CPUPercent float64 `json:"cpu_percent"`
+	MemPercent float64 `json:"mem_percent"`
+	DiskFreeGB float64 `json:"disk_free_gb"`
+	GPUUtil    float64 `json:"gpu_util"`
+	GPUTempC   float64 `json:"gpu_temp_c"`
+	NetRxKBps  float64 `json:"net_rx_kbps"`
+	NetTxKBps  float64 `json:"net_tx_kbps"`
+}

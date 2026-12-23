@@ -1,0 +1,1065 @@
+const I18N = {
+  en: {
+    langBtn: "中文",
+    connecting: "Connecting to mesh...",
+    connected: "Private mesh connected",
+    reconnecting: "Reconnecting...",
+    connFailed: "Connection failed: ",
+    navFleet: "Fleet",
+    navAgents: "Agents",
+    navMemory: "Memory",
+    navTalk: "Talk",
+    online: "online",
+    working: "working",
+    blocked: "blocked",
+    noNodes: "Waiting for stations... Start <code>toposd</code> on your devices.",
+    hideTrend: "Hide 6h",
+    showTrend: "6h Trend",
+    noHistory: "No history samples yet (recorded every 30s)",
+    memory: "Memory",
+    diskFree: "Disk Free",
+    used: "used",
+    netRate: "Network",
+    pressure: "pressure:",
+    sparkLabel: "CPU (blue) · Memory (green) — Last 6 hours",
+    offlineLastSeen: "Offline · last seen ",
+    all: "All",
+    noAgents: "No active Herdr agent sessions match this filter.",
+    memNotice: "<strong>Isolation boundary:</strong> Topos <strong>never reads or uploads</strong> existing <code>~/.claude/projects/.../memory/</code> directories. Only notes explicitly written to <code>shared</code> or <code>project</code> sync via Hub; <code>local</code> stays strictly on-device in <code>~/mesh-memory/local/</code>.",
+    scopeShared: "Shared (All Devices)",
+    scopeProject: "Project (Whitelisted)",
+    scopeLocal: "Local (Device-Only)",
+    nodePrefix: "Node: ",
+    searchMem: "Search memory...",
+    query: "Search",
+    aclTitle: "Project Sync Whitelist (Device Isolation)",
+    aclDesc: "Example: set <code>my-project</code> to <code>desktop,server</code> so other devices (e.g. <code>work-laptop</code>) never sync its memories.",
+    aclEmpty: "No project ACLs configured yet",
+    aclProjPh: "Project name (e.g. my-project)",
+    aclNodesPh: "Allowed nodes (comma-separated, e.g. desktop,server)",
+    saveAcl: "Save Whitelist",
+    memEditorTitle: "Create / Update Memory",
+    scopeLabel: "scope: ",
+    titlePh: "Title",
+    contentPh: "Markdown memory content...",
+    saveMem: "Save Memory",
+    noMemories: "No memories in this scope yet.",
+    del: "Delete",
+    confirmDel: "Delete ",
+    emptyAlert: "Title and content are required",
+    projReqAlert: "Project name is required",
+    pendingTitle: "Pending Cross-Device Approvals",
+    approve: "Approve",
+    deny: "Deny",
+    talkTitle: "Cross-Device Agent Dispatch",
+    talkDesc: "Protected nodes ({nodes}) pause incoming agent messages for manual approval; max hops defaults to 6 to prevent loops.",
+    none: "none",
+    selectTarget: "Select target device & agent session...",
+    talkPh: "Enter task or message for the target agent...",
+    talkSend: "Send & Wait Reply",
+    noTalks: "No cross-device agent messages yet. Register <code>toposd mcp</code> so agents on any machine can collaborate here.",
+    modePty: "Live PTY",
+    modeSnap: "Snapshot",
+    close: "Close",
+    visible: "Visible",
+    history: "History",
+    refresh: "Refresh",
+    promptPh: "Send text + Enter directly to terminal...",
+    send: "Send",
+    authTitle: "Topos Mesh Token",
+    authSub: "Enter the shared Hub access token",
+    unlock: "Unlock",
+    invalidTok: "Invalid token",
+    winSnapNote: "Windows station: ANSI snapshot + direct text mode",
+    xtermFail: "xterm unavailable, switched to ANSI snapshot",
+    ptyClosed: "PTY detached, switched to snapshot",
+    ptyErr: "PTY connection failed, switched to snapshot",
+    readErr: "Read failed: ",
+    noOutput: "(no output)",
+  },
+  zh: {
+    langBtn: "EN",
+    connecting: "连接内网中...",
+    connected: "私有内网已连接",
+    reconnecting: "重连中...",
+    connFailed: "连接失败: ",
+    navFleet: "硬件",
+    navAgents: "Agents",
+    navMemory: "记忆",
+    navTalk: "互聊",
+    online: "在线",
+    working: "运行中",
+    blocked: "待确认",
+    noNodes: "等待节点接入… 请在各台电脑启动 <code>toposd</code>。",
+    hideTrend: "收起趋势",
+    showTrend: "6h 曲线",
+    noHistory: "暂无历史趋势点（每 30s 记录一次）",
+    memory: "内存",
+    diskFree: "磁盘余量",
+    used: "已用",
+    netRate: "实时网速",
+    pressure: "压力:",
+    sparkLabel: "CPU (蓝) · 内存 (绿) 最近 6 小时",
+    offlineLastSeen: "节点离线 · 上次在线 ",
+    all: "全部",
+    noAgents: "当前筛选下没有运行中的 Herdr Agent 会话。",
+    memNotice: "<strong>记忆安全边界：</strong>本系统<strong>绝不读取或上传</strong>各设备的 <code>~/.claude/projects/.../memory/</code>。只有你显式写入 <code>shared</code> / <code>project</code> 的笔记才会跨机同步；<code>local</code> 笔记严格留在单台设备 <code>~/mesh-memory/local/</code>。",
+    scopeShared: "Shared（全设备共享）",
+    scopeProject: "Project（按设备白名单）",
+    scopeLocal: "Local（单机强隔离）",
+    nodePrefix: "节点: ",
+    searchMem: "搜索记忆...",
+    query: "查询",
+    aclTitle: "项目同步白名单（隔离受限设备）",
+    aclDesc: "例如把 <code>my-project</code> 设为 <code>desktop,server</code>，则其他设备（如 <code>work-laptop</code>）绝不会同步该项目的任何记忆。",
+    aclEmpty: "暂无白名单配置",
+    aclProjPh: "项目名 (如 my-project)",
+    aclNodesPh: "允许设备 (逗号分隔, 如 desktop,server)",
+    saveAcl: "保存白名单",
+    memEditorTitle: "新建 / 更新记忆",
+    scopeLabel: "当前作用域：",
+    titlePh: "标题",
+    contentPh: "Markdown 记忆内容...",
+    saveMem: "保存记忆",
+    noMemories: "当前作用域下还没有记忆条目。",
+    del: "删除",
+    confirmDel: "确定删除 ",
+    emptyAlert: "标题和内容不能为空",
+    projReqAlert: "请填写项目名",
+    pendingTitle: "待你审批的跨机 Agent 请求",
+    approve: "批准放行",
+    deny: "拒绝",
+    talkTitle: "跨机派活 / Agent 对话",
+    talkDesc: "受保护节点（{nodes}）收到来自其他 Agent 的消息时会自动挂起等待审批；最大轮次默认 6 跳防死循环。",
+    none: "无",
+    selectTarget: "选择目标机器与 Agent 会话...",
+    talkPh: "输入要派发的任务或消息...",
+    talkSend: "发送并等待回复",
+    noTalks: "还没有跨机 Agent 对话记录。接入 <code>toposd mcp</code> 后，任意机器上的 Agent 都可以互相发消息并在此实时围观。",
+    modePty: "实时切入",
+    modeSnap: "快照",
+    close: "关闭",
+    visible: "当前屏幕",
+    history: "滚动历史",
+    refresh: "刷新",
+    promptPh: "直接向终端输入文本并回车...",
+    send: "发送",
+    authTitle: "Topos 内网访问口令",
+    authSub: "请输入 Hub 启动时设置的 Token",
+    unlock: "解锁",
+    invalidTok: "口令错误",
+    winSnapNote: "Windows 节点：彩色快照 + 直发模式",
+    xtermFail: "xterm 加载失败，已切到彩色快照",
+    ptyClosed: "PTY 已断开，切回快照",
+    ptyErr: "PTY 连接失败，切回快照",
+    readErr: "读取失败: ",
+    noOutput: "(无输出)",
+  },
+};
+
+const state = {
+  lang: localStorage.getItem("topos_lang") || "en",
+  tab: "fleet",
+  fleet: [],
+  approvalNodes: [],
+  history: {},
+  expandedHistory: {},
+  agentFilterNode: "all",
+  memScope: "shared",
+  memLocalNode: "",
+  memQuery: "",
+  memories: [],
+  acls: [],
+  talks: [],
+  activeAgent: null,
+  agentMode: "pty",
+  snapSource: "visible",
+  agentPollTimer: null,
+  xterm: null,
+  fitAddon: null,
+  termWS: null,
+  resizeObserver: null,
+  sseConnected: false,
+};
+
+const t = (k) => (I18N[state.lang] || I18N.en)[k] || I18N.en[k] || k;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isFormFocused = () => {
+  const tag = document.activeElement?.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+};
+
+function applyStaticLang() {
+  document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
+  $("#lang-toggle").textContent = t("langBtn");
+  $("#nav-lbl-fleet").textContent = t("navFleet");
+  $("#nav-lbl-agents").textContent = t("navAgents");
+  $("#nav-lbl-memory").textContent = t("navMemory");
+  $("#nav-lbl-talk").textContent = t("navTalk");
+  $("#m-mode-pty").textContent = t("modePty");
+  $("#m-mode-snap").textContent = t("modeSnap");
+  $("#m-close").textContent = t("close");
+  $("#m-src-visible").textContent = t("visible");
+  $("#m-src-recent").textContent = t("history");
+  $("#m-refresh").textContent = t("refresh");
+  $("#m-prompt-input").placeholder = t("promptPh");
+  $("#m-prompt-send").textContent = t("send");
+  $("#auth-title").textContent = t("authTitle");
+  $("#auth-sub").textContent = t("authSub");
+  $("#auth-btn").textContent = t("unlock");
+  if (state.sseConnected) $("#conn-state").textContent = t("connected");
+}
+
+function agentDisplayName(a) {
+  const ws = (a.workspace_label || "").trim();
+  const tab = (a.tab_label || "").trim();
+  if (ws) {
+    if (tab && tab !== "1" && tab !== ws) return `${ws} / ${tab}`;
+    return ws;
+  }
+  return a.title || a.pane_id;
+}
+
+function agentSubtitle(a) {
+  const title = (a.title || "").trim();
+  const name = agentDisplayName(a);
+  if (!title || title === name || title === "Claude Code") return "";
+  return title;
+}
+
+function sortAgents(list) {
+  const order = { blocked: 0, working: 1, idle: 2 };
+  return [...list].sort((a, b) => {
+    if (state.agentFilterNode === "all") {
+      const sdiff = (order[a.status] ?? 9) - (order[b.status] ?? 9);
+      if (sdiff !== 0) return sdiff;
+    }
+    const ndiff = a.node_name.localeCompare(b.node_name);
+    if (ndiff !== 0) return ndiff;
+    if ((a.workspace_num || 0) !== (b.workspace_num || 0)) {
+      return (a.workspace_num || 999) - (b.workspace_num || 999);
+    }
+    return a.pane_id.localeCompare(b.pane_id);
+  });
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+    ...opts,
+  });
+  if (res.status === 401) {
+    $("#auth-modal").classList.remove("hidden");
+    throw new Error("unauthorized");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function fmtUptime(sec) {
+  if (!sec) return "-";
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+function fmtRate(kbps) {
+  if (!kbps || kbps < 0.1) return "0 KB/s";
+  if (kbps >= 1024) return `${(kbps / 1024).toFixed(1)} MB/s`;
+  return `${kbps.toFixed(0)} KB/s`;
+}
+
+function barClass(pct, freeGB) {
+  if (freeGB !== undefined && freeGB < 15) return "crit";
+  if (freeGB !== undefined && freeGB < 25) return "warn";
+  if (pct >= 90) return "crit";
+  if (pct >= 75) return "warn";
+  return "";
+}
+
+function renderSparkline(pts, key, color, maxVal = 100) {
+  if (!pts || pts.length < 2) return `<div class="muted">${t("noHistory")}</div>`;
+  const w = 300, h = 60, pad = 4;
+  const vals = pts.map((p) => Number(p[key] || 0));
+  const hi = Math.max(maxVal, ...vals, 1);
+  const lo = 0;
+  const coords = vals.map((v, i) => {
+    const x = pad + (i / (vals.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - lo) / (hi - lo)) * (h - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return `<svg class="spark-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <polyline fill="none" stroke="${color}" stroke-width="2" points="${coords.join(" ")}" />
+  </svg>`;
+}
+
+function updateBadges() {
+  const online = state.fleet.filter((n) => n.online).length;
+  const allAgents = state.fleet.flatMap((n) => (n.online && n.agents ? n.agents : []));
+  const working = allAgents.filter((a) => a.status === "working").length;
+  const blocked = allAgents.filter((a) => a.status === "blocked").length;
+  const pendingTalks = state.talks.filter((x) => x.status === "pending_approval").length;
+
+  $("#top-stats").innerHTML = `
+    <span class="pill pill-green">${online}/${state.fleet.length} ${t("online")}</span>
+    <span class="pill pill-blue">${working} ${t("working")}</span>
+    ${blocked > 0 ? `<span class="pill pill-amber">${blocked} ${t("blocked")}</span>` : ""}
+  `;
+
+  const ba = $("#badge-agents");
+  if (blocked > 0) {
+    ba.textContent = blocked;
+    ba.classList.remove("hidden");
+    ba.classList.add("badge-warn");
+  } else if (working > 0) {
+    ba.textContent = working;
+    ba.classList.remove("hidden", "badge-warn");
+  } else {
+    ba.classList.add("hidden");
+  }
+
+  const bt = $("#badge-talk");
+  if (pendingTalks > 0) {
+    bt.textContent = pendingTalks;
+    bt.classList.remove("hidden");
+  } else {
+    bt.classList.add("hidden");
+  }
+}
+
+function renderFleet() {
+  if (!state.fleet.length) {
+    return `<div class="card"><div class="muted">${t("noNodes")}</div></div>`;
+  }
+  return `<div class="grid">${state.fleet.map((n) => {
+    const m = n.metrics || {};
+    const disk = m.disk || {};
+    const gpus = m.gpus || [];
+    const peers = m.easytier_peers || [];
+    const name = n.hello.node_name;
+    const hist = state.history[name];
+    const exp = !!state.expandedHistory[name];
+
+    return `<div class="card">
+      <div class="card-head">
+        <div>
+          <div class="node-title">
+            <span class="dot ${n.online ? "on" : ""}"></span>
+            <span>${esc(name)}</span>
+            ${n.hello.has_herdr ? `<span class="pill pill-purple">Herdr ${n.agent_count || 0}</span>` : ""}
+          </div>
+          <div class="meta-line">${esc(n.hello.os)}/${esc(n.hello.arch)} · ${esc(n.hello.easytier_ip || "-")} · up ${fmtUptime(m.uptime_sec)}</div>
+        </div>
+        <button class="btn btn-sm" data-hist="${esc(name)}">${exp ? t("hideTrend") : t("showTrend")}</button>
+      </div>
+
+      ${n.online && n.metrics ? `
+      <div class="metrics-grid">
+        <div class="mbox">
+          <div class="mlabel"><span>CPU (${m.cpu_cores || "?"}c)</span><span>load ${m.load1 ?? "-"}</span></div>
+          <div class="mval">${(m.cpu_percent || 0).toFixed(1)}%</div>
+          <div class="bar ${barClass(m.cpu_percent)}"><i style="width:${Math.min(100, m.cpu_percent || 0)}%"></i></div>
+        </div>
+        <div class="mbox">
+          <div class="mlabel"><span>${t("memory")}</span><span>${(m.mem_used_gb || 0).toFixed(1)}/${(m.mem_total_gb || 0).toFixed(0)}G</span></div>
+          <div class="mval">${(m.mem_percent || 0).toFixed(1)}%</div>
+          <div class="bar ${barClass(m.mem_percent)}"><i style="width:${Math.min(100, m.mem_percent || 0)}%"></i></div>
+        </div>
+        <div class="mbox">
+          <div class="mlabel"><span>${t("diskFree")}</span><span>${(disk.used_percent || 0).toFixed(0)}% ${t("used")}</span></div>
+          <div class="mval">${(disk.free_gb || 0).toFixed(1)} GB</div>
+          <div class="bar ${barClass(disk.used_percent, disk.free_gb)}"><i style="width:${Math.min(100, disk.used_percent || 0)}%"></i></div>
+        </div>
+        <div class="mbox">
+          <div class="mlabel"><span>${t("netRate")}</span><span>${m.thermal_state ? t("pressure") + esc(m.thermal_state) : ""}</span></div>
+          <div class="mval" style="font-size:12px">↓${fmtRate(m.net_rx_kbps)}<br/>↑${fmtRate(m.net_tx_kbps)}</div>
+        </div>
+      </div>
+
+      ${gpus.map((g) => `
+        <div class="mbox" style="margin-top:8px">
+          <div class="mlabel"><span>GPU · ${esc(g.name)}</span><span>${g.temp_c}°C · ${g.power_w}W</span></div>
+          <div class="mval">${g.util_percent}% <span class="muted">VRAM ${(g.mem_used_mb/1024).toFixed(1)}/${(g.mem_total_mb/1024).toFixed(1)} GB</span></div>
+          <div class="bar ${barClass(g.util_percent)}"><i style="width:${Math.min(100, g.util_percent)}%"></i></div>
+        </div>
+      `).join("")}
+
+      <div class="sub-strip">
+        ${m.battery ? `<span class="pill ${m.battery.percent < 20 ? "pill-amber" : "pill-green"}">🔋 ${m.battery.percent}% ${m.battery.charging ? "⚡" : ""}</span>` : ""}
+        ${peers.map((p) => `<span class="pill">${esc(p.hostname)} ${p.lat_ms ? p.lat_ms + "ms" : p.cost}</span>`).join("")}
+      </div>
+
+      ${exp ? `<div class="spark-wrap">
+        <div class="meta-line" style="margin-bottom:4px">${t("sparkLabel")}</div>
+        ${renderSparkline(hist, "cpu_percent", "#60a5fa", 100)}
+        ${renderSparkline(hist, "mem_percent", "#34d399", 100)}
+      </div>` : ""}
+      ` : `<div class="muted">${t("offlineLastSeen")}${new Date(n.last_seen).toLocaleString()}</div>`}
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function renderAgents() {
+  const nodes = state.fleet.filter((n) => n.online && n.hello.has_herdr).map((n) => n.hello.node_name);
+  let agents = state.fleet.flatMap((n) => (n.online && n.agents ? n.agents : []));
+  if (state.agentFilterNode !== "all") {
+    agents = agents.filter((a) => a.node_name === state.agentFilterNode);
+  }
+  agents = sortAgents(agents);
+
+  return `
+    <div class="toolbar">
+      <button class="chip ${state.agentFilterNode === "all" ? "active" : ""}" data-af="all">${t("all")} (${state.fleet.flatMap((n) => n.agents || []).length})</button>
+      ${nodes.map((nd) => `<button class="chip ${state.agentFilterNode === nd ? "active" : ""}" data-af="${esc(nd)}">${esc(nd)}</button>`).join("")}
+    </div>
+    ${agents.length === 0 ? `<div class="card muted">${t("noAgents")}</div>` : `
+    <div class="grid">
+      ${agents.map((a) => {
+        const cls = a.status === "working" ? "pill-green" : a.status === "blocked" ? "pill-amber" : "";
+        const name = agentDisplayName(a);
+        const sub = agentSubtitle(a);
+        return `<div class="card agent-card" data-open-agent="${esc(a.node_name)}|${esc(a.pane_id)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <div style="display:flex;gap:6px;align-items:center">
+              <span class="pill pill-blue">${esc(a.node_name)}</span>
+              <span class="pill pill-purple">${esc(a.agent)}</span>
+            </div>
+            <span class="pill ${cls}">${esc(a.status)}</span>
+          </div>
+          <div class="agent-title">${a.workspace_num ? `<span class="muted">#${a.workspace_num}</span> ` : ""}${esc(name)}</div>
+          ${sub ? `<div class="muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub)}</div>` : ""}
+          <div class="meta-line">${esc(a.pane_id)} · ${esc(a.cwd || "")}</div>
+        </div>`;
+      }).join("")}
+    </div>`}
+  `;
+}
+
+function renderMemory() {
+  const onlineNodes = state.fleet.filter((n) => n.online).map((n) => n.hello.node_name);
+  if (state.memScope === "local" && !state.memLocalNode && onlineNodes.length) {
+    state.memLocalNode = onlineNodes[0];
+  }
+  return `
+    <div class="notice">${t("memNotice")}</div>
+    <div class="toolbar">
+      <button class="chip ${state.memScope === "shared" ? "active" : ""}" data-ms="shared">${t("scopeShared")}</button>
+      <button class="chip ${state.memScope === "project" ? "active" : ""}" data-ms="project">${t("scopeProject")}</button>
+      <button class="chip ${state.memScope === "local" ? "active" : ""}" data-ms="local">${t("scopeLocal")}</button>
+      ${state.memScope === "local" ? `
+        <select id="mem-local-node">
+          ${onlineNodes.map((n) => `<option value="${esc(n)}" ${n === state.memLocalNode ? "selected" : ""}>${t("nodePrefix")}${esc(n)}</option>`).join("")}
+        </select>` : ""}
+      <input id="mem-search" placeholder="${esc(t("searchMem"))}" value="${esc(state.memQuery)}" style="flex:1;min-width:140px" />
+      <button class="btn" id="mem-reload">${t("query")}</button>
+    </div>
+
+    ${state.memScope === "project" ? `
+      <div class="card" style="margin-bottom:12px">
+        <div style="font-weight:700;margin-bottom:6px">${t("aclTitle")}</div>
+        <div class="muted" style="margin-bottom:8px">${t("aclDesc")}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          ${state.acls.map((a) => `<span class="pill pill-purple">${esc(a.project)} → ${esc((a.allowed_nodes || []).join(", "))}</span>`).join("") || `<span class="muted">${t("aclEmpty")}</span>`}
+        </div>
+        <form id="acl-form" style="display:flex;gap:8px;flex-wrap:wrap">
+          <input id="acl-proj" placeholder="${esc(t("aclProjPh"))}" required />
+          <input id="acl-nodes" placeholder="${esc(t("aclNodesPh"))}" style="flex:1;min-width:180px" required />
+          <button type="submit" class="btn btn-primary">${t("saveAcl")}</button>
+        </form>
+      </div>` : ""}
+
+    <div class="card mem-editor">
+      <div style="font-weight:700">${t("memEditorTitle")} (${t("scopeLabel")}${esc(state.memScope)}${state.memScope === "local" ? " · " + esc(state.memLocalNode) : ""})</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="mem-title" placeholder="${esc(t("titlePh"))}" style="flex:1;min-width:160px" />
+        ${state.memScope === "project" ? `<input id="mem-project" placeholder="${esc(t("aclProjPh"))}" />` : ""}
+      </div>
+      <textarea id="mem-content" rows="3" placeholder="${esc(t("contentPh"))}"></textarea>
+      <div><button class="btn btn-primary" id="mem-save">${t("saveMem")}</button></div>
+    </div>
+
+    <div class="grid">
+      ${state.memories.length === 0 ? `<div class="card muted">${t("noMemories")}</div>` : state.memories.map((d) => `
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div style="font-weight:700">${esc(d.title)}</div>
+              <div class="meta-line">${esc(d.scope)}${d.project ? "/" + esc(d.project) : ""} · ${esc(d.id)} · ${new Date(d.updated_at).toLocaleString()}</div>
+            </div>
+            <button class="btn btn-sm btn-red" data-del-mem="${esc(d.scope)}|${esc(d.project || "")}|${esc(d.id)}|${esc(d.node_name || state.memLocalNode)}">${t("del")}</button>
+          </div>
+          <div class="mem-body">${esc(d.content)}</div>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function buildTalkOptionsHTML() {
+  const agents = sortAgents(state.fleet.flatMap((n) => (n.online && n.agents ? n.agents : [])));
+  return `<option value="">${esc(t("selectTarget"))}</option>` + agents.map((a) => {
+    const label = agentDisplayName(a);
+    return `<option value="${esc(a.node_name)}|${esc(a.pane_id)}">[${esc(a.node_name)}] ${esc(label)} · ${esc(a.agent)} (${esc(a.status)})</option>`;
+  }).join("");
+}
+
+function renderTalkFeedHTML() {
+  const pending = state.talks.filter((x) => x.status === "pending_approval");
+  return `
+    ${pending.length ? `
+      <div class="card" style="border-color:rgba(251,191,36,0.5);margin-bottom:12px">
+        <div style="font-weight:700;color:var(--amber);margin-bottom:8px">${t("pendingTitle")} (${pending.length})</div>
+        ${pending.map((m) => `
+          <div style="padding:8px 0;border-top:1px solid var(--border)">
+            <div class="meta-line">${esc(m.from_node)}/${esc(m.from_agent)} → <strong>${esc(m.to_node)}/${esc(m.to_agent)}</strong> (hop ${m.hops}/${m.max_hops})</div>
+            <div style="margin:6px 0">${esc(m.content)}</div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-green" data-talk-act="approve|${esc(m.id)}">${t("approve")}</button>
+              <button class="btn btn-red" data-talk-act="deny|${esc(m.id)}">${t("deny")}</button>
+            </div>
+          </div>
+        `).join("")}
+      </div>` : ""}
+    ${state.talks.length === 0 ? `<div class="card muted">${t("noTalks")}</div>` :
+      state.talks.map((m) => {
+        const sc = m.status === "done" ? "pill-green" : m.status === "pending_approval" ? "pill-amber" : m.status === "failed" || m.status === "denied" ? "pill-red" : "pill-blue";
+        return `<div class="card talk-card">
+          <div class="card-head">
+            <div>
+              <strong>${esc(m.from_node)}/${esc(m.from_agent)}</strong> → <strong>${esc(m.to_node)}/${esc(m.to_agent)}</strong>
+              <div class="meta-line">room:${esc(m.room)} · hop ${m.hops}/${m.max_hops} · ${new Date(m.created_at).toLocaleString()}</div>
+            </div>
+            <span class="pill ${sc}">${esc(m.status)}</span>
+          </div>
+          <div>${esc(m.content)}</div>
+          ${m.reply ? `<div class="talk-reply">${esc(m.reply)}</div>` : ""}
+        </div>`;
+      }).join("")}
+  `;
+}
+
+function renderTalk() {
+  const nodesText = state.approvalNodes.join(", ") || t("none");
+  return `
+    <div class="card" style="margin-bottom:12px">
+      <div style="font-weight:700;margin-bottom:8px">${t("talkTitle")}</div>
+      <div class="muted" style="margin-bottom:8px">${esc(t("talkDesc").replace("{nodes}", nodesText))}</div>
+      <form id="talk-form" style="display:flex;flex-direction:column;gap:8px">
+        <select id="talk-target" required>${buildTalkOptionsHTML()}</select>
+        <textarea id="talk-content" rows="2" placeholder="${esc(t("talkPh"))}" required></textarea>
+        <div><button type="submit" class="btn btn-primary">${t("talkSend")}</button></div>
+      </form>
+    </div>
+    <div id="talk-feed">${renderTalkFeedHTML()}</div>
+  `;
+}
+
+function render() {
+  updateBadges();
+  const el = $("#main-view");
+  if (state.tab === "fleet") el.innerHTML = renderFleet();
+  else if (state.tab === "agents") el.innerHTML = renderAgents();
+  else if (state.tab === "memory") el.innerHTML = renderMemory();
+  else if (state.tab === "talk") el.innerHTML = renderTalk();
+  bindEvents();
+}
+
+function bindTalkFeedActions() {
+  document.querySelectorAll("[data-talk-act]").forEach((btn) => {
+    btn.onclick = async () => {
+      const [act, id] = btn.dataset.talkAct.split("|");
+      await api(`/api/talk/${encodeURIComponent(id)}/${act}`, { method: "POST" });
+      await loadTalks();
+    };
+  });
+}
+
+function bindEvents() {
+  document.querySelectorAll("[data-hist]").forEach((btn) => {
+    btn.onclick = async () => {
+      const name = btn.dataset.hist;
+      state.expandedHistory[name] = !state.expandedHistory[name];
+      if (state.expandedHistory[name]) {
+        const res = await api(`/api/nodes/${encodeURIComponent(name)}/history?hours=6`);
+        state.history[name] = res.points || [];
+      }
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-af]").forEach((btn) => {
+    btn.onclick = () => { state.agentFilterNode = btn.dataset.af; render(); };
+  });
+
+  document.querySelectorAll("[data-open-agent]").forEach((card) => {
+    card.onclick = () => {
+      const [node, pane] = card.dataset.openAgent.split("|");
+      openAgentModal(node, pane);
+    };
+  });
+
+  document.querySelectorAll("[data-ms]").forEach((btn) => {
+    btn.onclick = () => { state.memScope = btn.dataset.ms; loadMemories(); };
+  });
+
+  const locSel = $("#mem-local-node");
+  if (locSel) locSel.onchange = () => { state.memLocalNode = locSel.value; loadMemories(); };
+
+  const mReload = $("#mem-reload");
+  if (mReload) mReload.onclick = () => { state.memQuery = $("#mem-search").value; loadMemories(); };
+
+  const mSave = $("#mem-save");
+  if (mSave) mSave.onclick = async () => {
+    const title = $("#mem-title").value.trim();
+    const content = $("#mem-content").value.trim();
+    if (!title || !content) return alert(t("emptyAlert"));
+    const doc = { scope: state.memScope, title, content };
+    if (state.memScope === "project") {
+      doc.project = ($("#mem-project")?.value || "").trim();
+      if (!doc.project) return alert(t("projReqAlert"));
+    }
+    if (state.memScope === "local") doc.node_name = state.memLocalNode;
+    await api("/api/memories", { method: "PUT", body: JSON.stringify(doc) });
+    $("#mem-title").value = "";
+    $("#mem-content").value = "";
+    await loadMemories();
+  };
+
+  document.querySelectorAll("[data-del-mem]").forEach((btn) => {
+    btn.onclick = async () => {
+      const [scope, project, id, node] = btn.dataset.delMem.split("|");
+      if (!confirm(`${t("confirmDel")}${scope}/${id}?`)) return;
+      const q = new URLSearchParams({ scope, project, id, node });
+      await api(`/api/memories?${q.toString()}`, { method: "DELETE" });
+      await loadMemories();
+    };
+  });
+
+  const aclForm = $("#acl-form");
+  if (aclForm) aclForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const project = $("#acl-proj").value.trim();
+    const allowed_nodes = $("#acl-nodes").value.split(",").map((s) => s.trim()).filter(Boolean);
+    await api("/api/project-acls", { method: "PUT", body: JSON.stringify({ project, allowed_nodes }) });
+    await loadMemories();
+  };
+
+  const talkForm = $("#talk-form");
+  if (talkForm) talkForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const val = $("#talk-target").value;
+    if (!val) return;
+    const [to_node, to_agent] = val.split("|");
+    const content = $("#talk-content").value.trim();
+    await api("/api/talk/send", {
+      method: "POST",
+      body: JSON.stringify({ from_node: "user", from_agent: "web", to_node, to_agent, content, wait: false, skip_gate: true }),
+    });
+    $("#talk-content").value = "";
+    await loadTalks();
+  };
+
+  bindTalkFeedActions();
+}
+
+// Full ANSI (16-color, 256-color, 24-bit RGB, bold/dim) -> safe HTML renderer for snapshot mode
+const ANSI_16 = [
+  "#1e2433", "#f87171", "#34d399", "#fbbf24", "#60a5fa", "#c084fc", "#22d3ee", "#d6deeb",
+  "#64748b", "#fca5a5", "#6ee7b7", "#fde68a", "#93c5fd", "#d8b4fe", "#67e8f9", "#f8fafc",
+];
+function ansi256Color(n) {
+  if (n < 16) return ANSI_16[n] || "#d6deeb";
+  if (n >= 232) {
+    const v = 8 + (n - 232) * 10;
+    return `rgb(${v},${v},${v})`;
+  }
+  const c = n - 16;
+  const r = Math.floor(c / 36), g = Math.floor((c % 36) / 6), b = c % 6;
+  const map = [0, 95, 135, 175, 215, 255];
+  return `rgb(${map[r]},${map[g]},${map[b]})`;
+}
+function ansiToHtml(raw) {
+  const cleaned = String(raw || "")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+    .replace(/\x1b\[[0-9;?]*[A-LN-Za-z]/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "");
+  const parts = cleaned.split(/(\x1b\[[0-9;]*m)/g);
+  let fg = null, bg = null, bold = false, dim = false;
+  let out = "";
+  for (const part of parts) {
+    if (part.startsWith("\x1b[") && part.endsWith("m")) {
+      const codes = part.slice(2, -1).split(";").map((x) => (x === "" ? 0 : Number(x)));
+      for (let i = 0; i < codes.length; i++) {
+        const c = codes[i];
+        if (c === 0) { fg = null; bg = null; bold = false; dim = false; }
+        else if (c === 1) bold = true;
+        else if (c === 2) dim = true;
+        else if (c === 22) { bold = false; dim = false; }
+        else if (c >= 30 && c <= 37) fg = ANSI_16[c - 30];
+        else if (c >= 90 && c <= 97) fg = ANSI_16[c - 90 + 8];
+        else if (c === 39) fg = null;
+        else if (c >= 40 && c <= 47) bg = ANSI_16[c - 40];
+        else if (c >= 100 && c <= 107) bg = ANSI_16[c - 100 + 8];
+        else if (c === 49) bg = null;
+        else if (c === 38 && codes[i + 1] === 5 && codes[i + 2] !== undefined) { fg = ansi256Color(codes[i + 2]); i += 2; }
+        else if (c === 48 && codes[i + 1] === 5 && codes[i + 2] !== undefined) { bg = ansi256Color(codes[i + 2]); i += 2; }
+        else if (c === 38 && codes[i + 1] === 2 && codes[i + 4] !== undefined) { fg = `rgb(${codes[i + 2]},${codes[i + 3]},${codes[i + 4]})`; i += 4; }
+        else if (c === 48 && codes[i + 1] === 2 && codes[i + 4] !== undefined) { bg = `rgb(${codes[i + 2]},${codes[i + 3]},${codes[i + 4]})`; i += 4; }
+      }
+      continue;
+    }
+    if (!part) continue;
+    const styles = [];
+    if (fg) styles.push(`color:${fg}`);
+    if (bg) styles.push(`background:${bg}`);
+    if (bold) styles.push("font-weight:700");
+    if (dim) styles.push("opacity:0.65");
+    out += styles.length ? `<span style="${styles.join(";")}">${esc(part)}</span>` : esc(part);
+  }
+  return out;
+}
+
+function teardownPTY() {
+  if (state.resizeObserver) { state.resizeObserver.disconnect(); state.resizeObserver = null; }
+  if (state.termWS) { try { state.termWS.close(); } catch {} state.termWS = null; }
+  if (state.xterm) { try { state.xterm.dispose(); } catch {} state.xterm = null; }
+  state.fitAddon = null;
+  const host = $("#m-xterm");
+  if (host) host.innerHTML = "";
+}
+
+function stopSnapPoll() {
+  clearInterval(state.agentPollTimer);
+  state.agentPollTimer = null;
+}
+
+function setAgentMode(mode, note = "") {
+  state.agentMode = mode;
+  $("#m-mode-pty").classList.toggle("btn-primary", mode === "pty");
+  $("#m-mode-snap").classList.toggle("btn-primary", mode === "snap");
+  $("#m-pty-wrap").classList.toggle("hidden", mode !== "pty");
+  $("#m-snap-wrap").classList.toggle("hidden", mode !== "snap");
+  $("#m-snap-note").textContent = note;
+
+  if (!state.activeAgent) return;
+  if (mode === "pty") {
+    stopSnapPoll();
+    startPTY(state.activeAgent.node, state.activeAgent.pane);
+  } else {
+    teardownPTY();
+    startSnapPoll(state.activeAgent.node, state.activeAgent.pane);
+  }
+}
+
+let fontsLoadedPromise = null;
+function ensureTerminalFonts() {
+  if (fontsLoadedPromise) return fontsLoadedPromise;
+  if (!window.FontFace || !document.fonts) {
+    fontsLoadedPromise = Promise.resolve();
+    return fontsLoadedPromise;
+  }
+  const defs = [
+    ["Symbols Nerd Font Mono", 'url("/vendor/SymbolsNerdFontMono-Regular.ttf")'],
+    ["Topos Symbols 1", 'url("/vendor/NotoSansSymbols-Regular.ttf")'],
+    ["Topos Symbols 2", 'url("/vendor/NotoSansSymbols2-Regular.ttf")'],
+  ];
+  fontsLoadedPromise = Promise.allSettled(
+    defs.map(async ([name, src]) => {
+      const f = new FontFace(name, src);
+      const loaded = await f.load();
+      document.fonts.add(loaded);
+    })
+  );
+  return fontsLoadedPromise;
+}
+
+async function startPTY(node, pane) {
+  teardownPTY();
+  if (!window.Terminal || !window.FitAddon) {
+    setAgentMode("snap", t("xtermFail"));
+    return;
+  }
+  await Promise.race([
+    ensureTerminalFonts(),
+    new Promise((r) => setTimeout(r, 3500)),
+  ]);
+  const isMobile = window.innerWidth < 640;
+  const term = new window.Terminal({
+    fontSize: isMobile ? 11.5 : 13,
+    fontFamily: '"SF Mono", Menlo, Monaco, Consolas, "Symbols Nerd Font Mono", "Topos Symbols 1", "Topos Symbols 2", "Apple Symbols", "Segoe UI Symbol", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Apple Color Emoji", monospace',
+    customGlyphs: true,
+    cursorBlink: true,
+    scrollback: 2000,
+    theme: {
+      background: "#07090e",
+      foreground: "#d6deeb",
+      cursor: "#60a5fa",
+      selectionBackground: "rgba(96,165,250,0.3)",
+    },
+  });
+  const fit = new window.FitAddon.FitAddon();
+  term.loadAddon(fit);
+  const host = $("#m-xterm");
+  term.open(host);
+  state.xterm = term;
+  state.fitAddon = fit;
+
+  requestAnimationFrame(() => {
+    try { fit.fit(); } catch {}
+    const cols = Math.max(40, term.cols || 100);
+    const rows = Math.max(12, term.rows || 28);
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${proto}//${location.host}/ws/term?node=${encodeURIComponent(node)}&target=${encodeURIComponent(pane)}&cols=${cols}&rows=${rows}`;
+    const ws = new WebSocket(wsUrl);
+    state.termWS = ws;
+
+    term.onData((data) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "in", data }));
+      }
+    });
+
+    ws.onopen = () => {
+      term.focus();
+      ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+    };
+
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "out" && msg.data) {
+          const bin = atob(msg.data);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          term.write(bytes);
+        } else if (msg.type === "closed") {
+          if (state.activeAgent && state.agentMode === "pty") {
+            setAgentMode("snap", msg.reason || t("ptyClosed"));
+          }
+        }
+      } catch {}
+    };
+
+    ws.onerror = () => {
+      if (state.activeAgent && state.agentMode === "pty") {
+        setAgentMode("snap", t("ptyErr"));
+      }
+    };
+
+    state.resizeObserver = new ResizeObserver(() => {
+      if (!state.fitAddon || !state.xterm) return;
+      try {
+        state.fitAddon.fit();
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "resize", cols: state.xterm.cols, rows: state.xterm.rows }));
+        }
+      } catch {}
+    });
+    state.resizeObserver.observe(host);
+  });
+}
+
+function startSnapPoll(node, pane) {
+  stopSnapPoll();
+  const poll = async () => {
+    if (!state.activeAgent || state.agentMode !== "snap") return;
+    try {
+      const res = await api(`/api/agents/${encodeURIComponent(node)}/read`, {
+        method: "POST",
+        body: JSON.stringify({ target: pane, lines: 160, source: state.snapSource, format: "ansi" }),
+      });
+      const el = $("#m-term-out");
+      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+      el.innerHTML = ansiToHtml(res.output || t("noOutput"));
+      if (atBottom) el.scrollTop = el.scrollHeight;
+    } catch (e) {
+      $("#m-term-out").textContent = t("readErr") + e.message;
+    }
+  };
+  poll();
+  state.agentPollTimer = setInterval(poll, 2200);
+}
+
+async function openAgentModal(node, pane) {
+  const ag = state.fleet.flatMap((n) => n.agents || []).find((a) => a.node_name === node && a.pane_id === pane);
+  const nodeObj = state.fleet.find((n) => n.hello.node_name === node);
+  state.activeAgent = { node, pane };
+  $("#m-agent-title").textContent = ag ? `${agentDisplayName(ag)} · ${ag.agent}` : `${node}/${pane}`;
+  $("#m-agent-sub").textContent = `${node} · ${pane} · ${ag?.status || ""} · ${ag?.cwd || ""}`;
+  $("#agent-modal").classList.remove("hidden");
+
+  const isWin = nodeObj?.hello?.os === "windows";
+  setAgentMode(isWin ? "snap" : "pty", isWin ? t("winSnapNote") : "");
+}
+
+function closeAgentModal() {
+  state.activeAgent = null;
+  stopSnapPoll();
+  teardownPTY();
+  $("#agent-modal").classList.add("hidden");
+}
+
+$("#m-close").onclick = closeAgentModal;
+$("#m-mode-pty").onclick = () => setAgentMode("pty");
+$("#m-mode-snap").onclick = () => setAgentMode("snap");
+$("#m-refresh").onclick = () => state.activeAgent && startSnapPoll(state.activeAgent.node, state.activeAgent.pane);
+$("#m-src-visible").onclick = () => {
+  state.snapSource = "visible";
+  $("#m-src-visible").classList.add("active");
+  $("#m-src-recent").classList.remove("active");
+  if (state.activeAgent && state.agentMode === "snap") startSnapPoll(state.activeAgent.node, state.activeAgent.pane);
+};
+$("#m-src-recent").onclick = () => {
+  state.snapSource = "recent-unwrapped";
+  $("#m-src-recent").classList.add("active");
+  $("#m-src-visible").classList.remove("active");
+  if (state.activeAgent && state.agentMode === "snap") startSnapPoll(state.activeAgent.node, state.activeAgent.pane);
+};
+
+document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
+  btn.onclick = async () => {
+    if (!state.activeAgent) return;
+    if (state.agentMode === "pty" && state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+      const seq = btn.dataset.seq
+        .replace(/\\r/g, "\r")
+        .replace(/\\t/g, "\t")
+        .replace(/\\u001b/g, "\x1b")
+        .replace(/\\u0003/g, "\x03");
+      state.termWS.send(JSON.stringify({ type: "in", data: seq }));
+      if (state.xterm) state.xterm.focus();
+      return;
+    }
+    await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/keys`, {
+      method: "POST",
+      body: JSON.stringify({ target: state.activeAgent.pane, keys: [btn.dataset.key] }),
+    });
+  };
+});
+
+$("#m-prompt-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!state.activeAgent) return;
+  const inp = $("#m-prompt-input");
+  const text = inp.value;
+  if (!text.trim()) return;
+  inp.value = "";
+  if (state.agentMode === "pty" && state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+    state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
+    if (state.xterm) state.xterm.focus();
+    return;
+  }
+  await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/prompt`, {
+    method: "POST",
+    body: JSON.stringify({ target: state.activeAgent.pane, text, raw: true }),
+  });
+};
+
+$("#auth-form").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/auth/login", { method: "POST", body: JSON.stringify({ token: $("#auth-token").value }) });
+    $("#auth-modal").classList.add("hidden");
+    bootstrap();
+  } catch {
+    alert(t("invalidTok"));
+  }
+};
+
+$("#lang-toggle").onclick = () => {
+  state.lang = state.lang === "en" ? "zh" : "en";
+  localStorage.setItem("topos_lang", state.lang);
+  applyStaticLang();
+  render();
+};
+
+document.querySelectorAll(".nav-btn").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.tab = btn.dataset.tab;
+    if (state.tab === "memory") loadMemories();
+    else if (state.tab === "talk") loadTalks();
+    else render();
+  };
+});
+
+async function loadFleet() {
+  const res = await api("/api/fleet");
+  state.fleet = res.nodes || [];
+  state.approvalNodes = res.approval_nodes || [];
+  updateBadges();
+  if (state.tab === "fleet" || state.tab === "agents") {
+    if (!isFormFocused()) render();
+  } else if (state.tab === "talk") {
+    const sel = $("#talk-target");
+    if (sel && !isFormFocused()) {
+      const cur = sel.value;
+      sel.innerHTML = buildTalkOptionsHTML();
+      if (cur) sel.value = cur;
+    }
+  }
+}
+
+async function loadMemories() {
+  const q = new URLSearchParams({ scope: state.memScope, q: state.memQuery });
+  if (state.memScope === "local" && state.memLocalNode) q.set("node", state.memLocalNode);
+  try {
+    const [mRes, aRes] = await Promise.all([
+      api(`/api/memories?${q.toString()}`),
+      state.memScope === "project" ? api("/api/project-acls") : Promise.resolve({ acls: state.acls }),
+    ]);
+    state.memories = mRes.docs || [];
+    state.acls = aRes.acls || [];
+  } catch {
+    state.memories = [];
+  }
+  if (state.tab === "memory") render();
+}
+
+async function loadTalks() {
+  const res = await api("/api/talk");
+  state.talks = res.messages || [];
+  updateBadges();
+  if (state.tab === "talk") {
+    const feed = $("#talk-feed");
+    if (feed) {
+      feed.innerHTML = renderTalkFeedHTML();
+      bindTalkFeedActions();
+    } else {
+      render();
+    }
+  }
+}
+
+function connectSSE() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => { state.sseConnected = true; $("#conn-state").textContent = t("connected"); };
+  es.onerror = () => { state.sseConnected = false; $("#conn-state").textContent = t("reconnecting"); };
+  es.addEventListener("update", (ev) => {
+    if (ev.data === "fleet") loadFleet().catch(() => {});
+    else if (ev.data === "talk") loadTalks().catch(() => {});
+    else if (ev.data === "memory" && state.tab === "memory") loadMemories().catch(() => {});
+  });
+}
+
+async function bootstrap() {
+  applyStaticLang();
+  ensureTerminalFonts().catch(() => {});
+  try {
+    await Promise.all([loadFleet(), loadTalks()]);
+    connectSSE();
+  } catch (e) {
+    if (e.message !== "unauthorized") {
+      $("#conn-state").textContent = t("connFailed") + e.message;
+    }
+  }
+}
+
+bootstrap();

@@ -1,0 +1,203 @@
+<p align="center">
+  <img src="docs/logo.svg" alt="Topos Logo" width="84" />
+</p>
+
+<h1 align="center">Topos</h1>
+
+<p align="center">
+  <strong>Private-mesh control plane for multi-device hardware telemetry, live Herdr agent terminals, scoped memory isolation/sharing, and guarded Agent-to-Agent collaboration.</strong>
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-60a5fa?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/go-1.24%2B-34d399?style=flat-square" alt="Go 1.24+" />
+  <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20PWA-a78bfa?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/network-Private%20Mesh%20Only-1e293b?style=flat-square" alt="Private Mesh Only" />
+  <img src="https://img.shields.io/badge/MCP-Built--in%20Stdio-fbbf24?style=flat-square" alt="MCP Built-in" />
+</p>
+
+---
+
+**Topos** unites your personal computers and mobile browser into a single private workspace over your own encrypted mesh (such as [EasyTier](https://easytier.cn/), Tailscale, or WireGuard) — with **zero public ports**, **zero cloud dependencies**, and **zero `node_modules` bloat**.
+
+Both the Hub (`topos`) and node daemon (`toposd`) compile to small, static, single Go binaries (`CGO_ENABLED=0`) with an embedded mobile-first PWA (`EN / 中文`).
+
+## Why Topos?
+
+| Capability | How Topos Does It |
+| --- | --- |
+| **Private-Mesh First** | Binds strictly to your private mesh IP (e.g. `10.100.0.1:9400`). No public ports, no third-party relay or cloud accounts. |
+| **Live Hardware Telemetry** | Streams CPU, load, RAM/Swap, disk free space, network Rx/Tx, EasyTier peer latency, macOS battery/pressure, and NVIDIA GPU (`nvidia-smi` util, VRAM, temp, power) with 7-day SQLite history & `ntfy` alerts. |
+| **Zero-Intrusion Herdr Bridge** | Aggregates all running `claude`, `codex`, and other coding agent sessions managed by [Herdr](https://herdr.dev/) with exact workspace labels & numbering. |
+| **Interactive Mobile & Web PTY** | Built-in offline `xterm.js` attached directly to live Herdr panes over WebSocket (`herdr agent attach`), plus full 24-bit ANSI snapshot mode and mobile quick keys (`Enter / Arrows / Tab / Esc / Ctrl+C`). |
+| **Strict Opt-In 3-Scope Memory** | Never touches `~/.claude/projects/.../memory/`. Separates `local/` (device-only), `projects/<name>/` (per-device whitelist ACL), and `shared/` (explicit global). |
+| **Guarded Agent-to-Agent MCP** | Built-in `toposd mcp` stdio server lets agents inspect fleet load, share scoped memory, and dispatch tasks across machines — protected by a `max_hops` circuit breaker and mobile approval gate for sensitive devices. |
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Clients["Clients (Private Mesh Only)"]
+    Phone["Mobile PWA (iOS / Android)"]
+    Desk["Desktop Browser"]
+  end
+
+  subgraph Hub["topos Hub (Single Go Binary + SQLite + Embedded PWA)"]
+    API["HTTP / SSE / WebSocket Server"]
+    DB["SQLite (7d Metrics · Shared Memory · Talk Audit)"]
+    Alerts["Edge-Triggered ntfy Alerter"]
+    API --- DB
+    API --- Alerts
+  end
+
+  subgraph Stations["Stations (toposd · Outbound WebSocket)"]
+    Mac["macOS Station\nMetrics · Battery · Herdr PTY · MCP"]
+    Win["Windows Station\nMetrics · NVIDIA GPU · Herdr · MCP"]
+    Linux["Linux / VPS Station\nMetrics · Herdr PTY · MCP"]
+  end
+
+  Phone -->|"HTTP / WS / SSE"| API
+  Desk -->|"HTTP / WS / SSE"| API
+  Mac -->|"WS + PTY Relay"| API
+  Win -->|"WS + RPC"| API
+  Linux -->|"WS + PTY Relay"| API
+```
+
+## Features in Detail
+
+### 1. Fleet Hardware Dashboard & Alerts
+- Real-time cards for every device with online status, OS/arch, mesh IP, uptime, CPU, RAM, disk free space (auto-highlighted when low), live network throughput, NVIDIA GPU stats, macOS battery/memory pressure, and EasyTier peer latencies.
+- Expandable **6-hour inline SVG trend sparklines** backed by pure-Go SQLite (`modernc.org/sqlite`).
+- Automatic edge-triggered **[ntfy](https://ntfy.sh/)** push alerts (with cooldown) when disk drops below threshold, GPU overheats, an agent enters `blocked` waiting for input, or a protected device receives a cross-machine agent call.
+
+### 2. Herdr Multi-Machine Terminal (`Live PTY` + `ANSI Snapshot`)
+- Automatically merges `herdr workspace list`, `herdr tab list`, and `herdr agent list` so every session displays the exact workspace name and number you set in Herdr.
+- **Live PTY Mode** (macOS / Linux): Connects `xterm.js` over WebSocket directly to `herdr agent attach <pane_id>` via `creack/pty`. Closing the modal cleanly detaches without touching the underlying agent.
+- **ANSI Snapshot Mode** (all OS, auto-selected on Windows): Full 16/256/24-bit RGB ANSI renderer with `Visible` / `History` toggle, selectable text, mobile quick-keys, and raw `herdr pane send-text` injection so even busy (`working`) sessions accept input.
+- **Offline Symbol Fonts**: Bundles `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` inside the binary and force-loads them via `FontFace.load()` before xterm builds its glyph atlas — zero tofu boxes (`□`) on iOS, Android, macOS, or Windows.
+
+### 3. Opt-In 3-Scope Memory Isolation
+Topos **never scans or uploads** existing agent memory directories (`~/.claude/projects/.../memory/`). It manages only explicit Markdown files with YAML frontmatter under `~/mesh-memory/`:
+
+| Scope | Path | Sync Behavior | Typical Use |
+| --- | --- | --- | --- |
+| **`local`** | `~/mesh-memory/local/` | Never leaves the device | Local paths, device-specific quirks, sensitive notes |
+| **`project`** | `~/mesh-memory/projects/<name>/` | Synced **only** to whitelisted devices | Share personal repos between `home-mac` & `gpu-pc` while keeping `work-laptop` strictly isolated |
+| **`shared`** | `~/mesh-memory/shared/` | Synced across all stations & mobile PWA | Universal preferences, cross-device scratch notes |
+
+### 4. Guarded Agent-to-Agent Collaboration (`toposd mcp`)
+Expose 5 MCP tools to Claude Code, Codex, or Antigravity CLI via `toposd mcp`:
+- `topos_fleet_status` — inspect all devices' live CPU/RAM/Disk/GPU and online Herdr sessions
+- `topos_agent_read` — read recent output from any agent pane across the mesh
+- `topos_ask_agent` — dispatch a message/task to an agent on another device
+- `topos_memory_search` / `topos_memory_write` — query and write scoped memories while honoring Project ACLs
+
+Built-in safety valves:
+- **Max-Hops Circuit Breaker** (`max_hops=6`): prevents runaway agent-to-agent reply loops (`HTTP 429`).
+- **Protected-Node Approval Gate** (`--approval-nodes work-laptop`): calls from another agent targeting a protected machine pause in `pending_approval` and push an alert to your phone until you tap **Approve** or **Deny**.
+
+---
+
+## Build from Source
+
+Requires Go 1.24+. No Node.js build step or C compiler (`CGO_ENABLED=0`) needed:
+
+```bash
+git clone https://github.com/SnowWarri0r/topos.git
+cd topos
+
+make build        # native platform -> ./bin/topos and ./bin/toposd
+make build-all    # cross-compile darwin/arm64, linux/amd64, windows/amd64
+```
+
+## Quick Start
+
+### 1. Start Hub on your private mesh IP
+
+```bash
+export TOPOS_TOKEN="$(openssl rand -hex 24)"
+
+./bin/topos \
+  --listen 10.100.0.1:9400 \
+  --db ~/.topos/hub.db \
+  --ui-trust-cidrs 10.100.0.0/24 \
+  --approval-nodes work-laptop \
+  --ntfy-url "https://ntfy.example.com/alerts" \
+  --ntfy-token "$NTFY_TOKEN"
+```
+
+> **Security Tip:** Bind `--listen` strictly to your private mesh IP (not `0.0.0.0`) and keep port `9400` blocked on your public firewall. `--ui-trust-cidrs` allows passwordless PWA access only from inside your encrypted mesh while `/ws/station` still enforces `TOPOS_TOKEN`. Omit `--ui-trust-cidrs` to require token login everywhere.
+
+### 2. Start `toposd` on each computer
+
+```bash
+export TOPOS_TOKEN="<same-token>"
+
+./bin/toposd run \
+  --hub ws://10.100.0.1:9400/ws/station \
+  --name home-mac \
+  --interval 3
+```
+
+Open `http://10.100.0.1:9400` on any desktop or mobile browser connected to your mesh (tap **Add to Home Screen** on iOS/Android for standalone PWA mode; click `中文 / EN` in the top-right corner anytime to switch UI language).
+
+### 3. Register MCP for Coding Agents
+
+**Claude Code**
+```bash
+claude mcp add -s user topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --node home-mac
+```
+
+**Codex**
+```bash
+codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --node home-mac
+```
+
+**Generic `mcp_config.json`**
+```json
+{
+  "mcpServers": {
+    "topos": {
+      "command": "/usr/local/bin/toposd",
+      "args": ["mcp", "--hub", "http://10.100.0.1:9400", "--node", "home-mac"]
+    }
+  }
+}
+```
+
+## CLI Reference
+
+### `topos` (Hub)
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--listen` | `127.0.0.1:9400` | Listen address (bind to private mesh IP) |
+| `--db` | `~/.topos/hub.db` | SQLite database path |
+| `--token` | `$TOPOS_TOKEN` | Shared auth token for stations & non-trusted UI clients |
+| `--ui-trust-cidrs` | *(empty)* | Comma-separated CIDRs allowed passwordless Web UI access |
+| `--approval-nodes` | *(empty)* | Comma-separated protected nodes requiring approval for agent talk |
+| `--ntfy-url` | `$TOPOS_NTFY_URL` | Optional ntfy webhook URL for hardware & approval alerts |
+| `--ntfy-token` | `$TOPOS_NTFY_TOKEN` | Optional ntfy Bearer token |
+| `--min-disk-gb` | `15` | Low disk alert threshold (GB) |
+| `--max-gpu-temp` | `85` | High GPU temperature alert threshold (°C) |
+
+### `toposd` (Station & MCP)
+
+| Subcommand / Flag | Default | Description |
+| --- | --- | --- |
+| `run --hub` | `ws://127.0.0.1:9400/ws/station` | Hub WebSocket endpoint |
+| `run --name` | *(hostname)* | Node name shown in Fleet & ACLs |
+| `run --interval` | `3` | Telemetry & Herdr push interval (seconds) |
+| `run --memory-dir` | `~/mesh-memory` | Root folder for opt-in scoped memories |
+| `mcp --hub` | `http://127.0.0.1:9400` | Hub HTTP URL for stdio MCP server |
+| `mcp --node` | *(hostname)* | Caller identity for ACL enforcement & talk routing |
+
+Optional env var: `TOPOS_MESH_PREFIX` (e.g. `10.100.0.`) to disambiguate the displayed mesh IP when multiple tunnel interfaces are present.
+
+## License
+
+MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

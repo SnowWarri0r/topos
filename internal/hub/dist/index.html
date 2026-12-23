@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#090b10" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <title>Topos · Mesh Control</title>
+  <link rel="stylesheet" href="/vendor/xterm.css" />
+  <link rel="stylesheet" href="/app.css?v=5" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/icon.svg" class="brand-icon" alt="" />
+        <div>
+          <div class="brand-name">TOPOS</div>
+          <div class="brand-sub" id="conn-state">Connecting to mesh...</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+        <div class="top-stats" id="top-stats"></div>
+        <button class="btn btn-sm" id="lang-toggle" title="Switch language">中文</button>
+      </div>
+    </header>
+
+    <main id="main-view" class="main"></main>
+
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="fleet">
+        <span class="nav-ico">◈</span><span id="nav-lbl-fleet">Fleet</span>
+      </button>
+      <button class="nav-btn" data-tab="agents">
+        <span class="nav-ico">⌘</span><span id="nav-lbl-agents">Agents</span>
+        <span class="badge hidden" id="badge-agents"></span>
+      </button>
+      <button class="nav-btn" data-tab="memory">
+        <span class="nav-ico">❖</span><span id="nav-lbl-memory">Memory</span>
+      </button>
+      <button class="nav-btn" data-tab="talk">
+        <span class="nav-ico">⇄</span><span id="nav-lbl-talk">Talk</span>
+        <span class="badge badge-warn hidden" id="badge-talk"></span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Agent Terminal Drawer -->
+  <div id="agent-modal" class="modal hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div style="min-width:0">
+          <div class="modal-title" id="m-agent-title">Agent</div>
+          <div class="modal-sub" id="m-agent-sub"></div>
+        </div>
+        <div class="modal-head-actions">
+          <button class="btn btn-sm btn-primary" id="m-mode-pty">Live PTY</button>
+          <button class="btn btn-sm" id="m-mode-snap">Snapshot</button>
+          <button class="btn btn-sm" id="m-close">Close</button>
+        </div>
+      </div>
+      <div class="term-stage" id="m-pty-wrap">
+        <div id="m-xterm" class="xterm-box"></div>
+      </div>
+      <div class="snap-wrap hidden" id="m-snap-wrap">
+        <div class="snap-bar">
+          <button class="btn btn-sm active" id="m-src-visible">Visible</button>
+          <button class="btn btn-sm" id="m-src-recent">History</button>
+          <button class="btn btn-sm" id="m-refresh">Refresh</button>
+          <span class="muted" id="m-snap-note" style="margin-left:auto"></span>
+        </div>
+        <div class="term-out" id="m-term-out">Loading...</div>
+      </div>
+      <div class="quick-keys" id="m-quick-keys">
+        <button data-key="enter" data-seq="\r">Enter</button>
+        <button data-key="up" data-seq="\u001b[A">↑</button>
+        <button data-key="down" data-seq="\u001b[B">↓</button>
+        <button data-key="left" data-seq="\u001b[D">←</button>
+        <button data-key="right" data-seq="\u001b[C">→</button>
+        <button data-key="tab" data-seq="\t">Tab</button>
+        <button data-key="esc" data-seq="\u001b">Esc</button>
+        <button data-key="y" data-seq="y\r">y↵</button>
+        <button data-key="n" data-seq="n\r">n↵</button>
+        <button data-key="ctrl+c" data-seq="\u0003" class="danger">Ctrl+C</button>
+      </div>
+      <form class="prompt-bar" id="m-prompt-form">
+        <input type="text" id="m-prompt-input" placeholder="Send text + Enter directly to terminal..." autocomplete="off" />
+        <button type="submit" class="btn btn-primary" id="m-prompt-send">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Auth Modal -->
+  <div id="auth-modal" class="modal hidden">
+    <div class="auth-card">
+      <h3 id="auth-title">Topos Mesh Token</h3>
+      <p class="muted" id="auth-sub">Enter the shared Hub access token</p>
+      <form id="auth-form">
+        <input type="password" id="auth-token" placeholder="TOPOS_TOKEN" required />
+        <button type="submit" class="btn btn-primary" id="auth-btn" style="width:100%;margin-top:10px">Unlock</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/vendor/xterm.js"></script>
+  <script src="/vendor/addon-fit.js"></script>
+  <script src="/app.js?v=5" type="module"></script>
+</body>
+</html>
