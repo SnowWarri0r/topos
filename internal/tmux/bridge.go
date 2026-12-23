@@ -221,7 +221,35 @@ func (b *Bridge) PromptAgent(ctx context.Context, target, text string, wait bool
 		return "", ctx.Err()
 	case <-time.After(waitDur):
 	}
-	return b.ReadAgent(ctx, target, 120, "recent-unwrapped", "text")
+	snap, err := b.ReadAgent(ctx, target, 200, "recent-unwrapped", "text")
+	if err != nil {
+		return "", err
+	}
+	return extractAfterPrompt(snap, text), nil
+}
+
+func extractAfterPrompt(snapshot, prompt string) string {
+	snap := strings.ReplaceAll(snapshot, "\r\n", "\n")
+	lines := strings.Split(snap, "\n")
+	var anchor string
+	for _, raw := range strings.Split(strings.ReplaceAll(prompt, "\r\n", "\n"), "\n") {
+		if s := strings.TrimSpace(raw); s != "" {
+			rs := []rune(s)
+			if len(rs) > 28 {
+				s = string(rs[:28])
+			}
+			anchor = s
+		}
+	}
+	if anchor != "" {
+		for i := len(lines) - 1; i >= 0; i-- {
+			if strings.Contains(lines[i], anchor) && i+1 < len(lines) {
+				lines = lines[i+1:]
+				break
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 func mapTmuxKey(key string) string {

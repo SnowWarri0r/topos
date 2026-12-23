@@ -242,12 +242,65 @@ func (b *Bridge) PromptAgent(ctx context.Context, target, text string, wait bool
 		return "", fmt.Errorf("herdr agent prompt failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	if wait {
-		snap, rerr := b.ReadAgent(ctx, target, 100, "recent-unwrapped", "text")
+		snap, rerr := b.ReadAgent(ctx, target, 200, "recent-unwrapped", "text")
 		if rerr == nil {
-			return snap, nil
+			return ExtractReplyAfterPrompt(snap, text), nil
 		}
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// ExtractReplyAfterPrompt trims pre-prompt scrollback from a terminal snapshot
+// so cross-machine Talk cards show only the target agent's actual reply.
+func ExtractReplyAfterPrompt(snapshot, prompt string) string {
+	snap := strings.ReplaceAll(snapshot, "\r\n", "\n")
+	lines := strings.Split(snap, "\n")
+
+	// Collect candidate anchor snippets from the prompt (prefer the last content line, then header)
+	var anchors []string
+	for _, raw := range strings.Split(strings.ReplaceAll(prompt, "\r\n", "\n"), "\n") {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		rs := []rune(s)
+		if len(rs) > 28 {
+			s = string(rs[:28])
+		}
+		anchors = append(anchors, s)
+	}
+	// Search from the most specific content line first (last line), then earlier lines
+	cutIdx := -1
+	for ai := len(anchors) - 1; ai >= 0; ai-- {
+		anchor := anchors[ai]
+		for i := len(lines) - 1; i >= 0; i-- {
+			if strings.Contains(lines[i], anchor) {
+				cutIdx = i + 1
+				break
+			}
+		}
+		if cutIdx >= 0 {
+			break
+		}
+	}
+
+	if cutIdx >= 0 && cutIdx < len(lines) {
+		lines = lines[cutIdx:]
+	} else if len(lines) > 60 {
+		lines = lines[len(lines)-60:]
+	}
+
+	// Trim leading/trailing blank lines
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) == 0 {
+		return strings.TrimSpace(snap)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (b *Bridge) SendKeys(ctx context.Context, target string, keys []string) error {
