@@ -141,6 +141,52 @@ type AgentUploadResp struct {
 	Size     int    `json:"size"`
 }
 
+type FileEntry struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	RelPath string `json:"rel_path,omitempty"`
+	IsDir   bool   `json:"is_dir,omitempty"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"mod_time"` // unix seconds
+	Kind    string `json:"kind"`     // dir | image | video | audio | pdf | markdown | html | text | other
+	Mime    string `json:"mime,omitempty"`
+}
+
+type FileListReq struct {
+	Dir    string `json:"dir,omitempty"`
+	Mode   string `json:"mode,omitempty"`   // recent | browse
+	Filter string `json:"filter,omitempty"` // media | artifacts | all
+	Limit  int    `json:"limit,omitempty"`
+}
+
+type FileListResp struct {
+	Dir        string      `json:"dir"`
+	HomeDir    string      `json:"home_dir,omitempty"`
+	UploadsDir string      `json:"uploads_dir,omitempty"`
+	ParentDir  string      `json:"parent_dir,omitempty"`
+	Mode       string      `json:"mode"`
+	Truncated  bool        `json:"truncated,omitempty"`
+	Entries    []FileEntry `json:"entries"`
+}
+
+type FileReadReq struct {
+	Path     string `json:"path"`
+	Offset   int64  `json:"offset,omitempty"`
+	Length   int64  `json:"length,omitempty"`
+	MetaOnly bool   `json:"meta_only,omitempty"`
+}
+
+type FileReadResp struct {
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"mod_time"`
+	Mime    string `json:"mime"`
+	Kind    string `json:"kind"`
+	Offset  int64  `json:"offset"`
+	DataB64 string `json:"data_b64,omitempty"`
+}
+
 type AgentCreateReq struct {
 	Label string `json:"label,omitempty"`
 	Cwd   string `json:"cwd,omitempty"`

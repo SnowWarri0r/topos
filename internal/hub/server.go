@@ -731,6 +731,14 @@ func (s *Server) handleNodeSub(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(raw)
 		return
 	}
+	if len(parts) == 2 && parts[1] == "files" {
+		s.handleNodeFiles(w, r, parts[0])
+		return
+	}
+	if len(parts) == 2 && parts[1] == "file" {
+		s.handleNodeFileServe(w, r, parts[0])
+		return
+	}
 	writeJSON(w, 404, map[string]string{"error": "not found"})
 }
 

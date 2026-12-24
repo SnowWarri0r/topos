@@ -471,6 +471,66 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 		b, _ := json.Marshal(resp)
 		return b, nil
 
+	case "fs.list":
+		var req proto.FileListReq
+		_ = json.Unmarshal(rawIn, &req)
+		now := time.Now().Unix()
+		baseDir := "/workspace/demo-artifacts"
+		if req.Dir != "" {
+			baseDir = req.Dir
+		}
+		entries := []proto.FileEntry{
+			{Name: "render-preview.svg", Path: baseDir + "/render-preview.svg", RelPath: "render-preview.svg", Size: int64(len(demoArtifactSVG)), ModTime: now - 45, Kind: "image", Mime: "image/svg+xml"},
+			{Name: "benchmark-report.md", Path: baseDir + "/benchmark-report.md", RelPath: "benchmark-report.md", Size: int64(len(demoArtifactMD)), ModTime: now - 180, Kind: "markdown", Mime: "text/markdown; charset=utf-8"},
+			{Name: "interactive-card.html", Path: baseDir + "/interactive-card.html", RelPath: "interactive-card.html", Size: int64(len(demoArtifactHTML)), ModTime: now - 420, Kind: "html", Mime: "text/html; charset=utf-8"},
+		}
+		if req.Filter == "media" {
+			entries = entries[:1]
+		}
+		b, _ := json.Marshal(proto.FileListResp{
+			Dir:        baseDir,
+			HomeDir:    "/workspace",
+			UploadsDir: "/workspace/.topos/uploads",
+			Mode:       "recent",
+			Entries:    entries,
+		})
+		return b, nil
+
+	case "fs.read":
+		var req proto.FileReadReq
+		_ = json.Unmarshal(rawIn, &req)
+		var content []byte
+		var mimeType, kind, name string
+		switch {
+		case strings.HasSuffix(req.Path, ".svg"):
+			content, mimeType, kind, name = []byte(demoArtifactSVG), "image/svg+xml", "image", "render-preview.svg"
+		case strings.HasSuffix(req.Path, ".md"):
+			content, mimeType, kind, name = []byte(demoArtifactMD), "text/markdown; charset=utf-8", "markdown", "benchmark-report.md"
+		case strings.HasSuffix(req.Path, ".html"):
+			content, mimeType, kind, name = []byte(demoArtifactHTML), "text/html; charset=utf-8", "html", "interactive-card.html"
+		default:
+			return nil, fmt.Errorf("demo artifact not found: %s", req.Path)
+		}
+		size := int64(len(content))
+		resp := proto.FileReadResp{
+			Path:    req.Path,
+			Name:    name,
+			Size:    size,
+			ModTime: time.Now().Unix() - 60,
+			Mime:    mimeType,
+			Kind:    kind,
+			Offset:  req.Offset,
+		}
+		if !req.MetaOnly && req.Offset < size {
+			end := size
+			if req.Length > 0 && req.Offset+req.Length < end {
+				end = req.Offset + req.Length
+			}
+			resp.DataB64 = base64.StdEncoding.EncodeToString(content[req.Offset:end])
+		}
+		b, _ := json.Marshal(resp)
+		return b, nil
+
 	case "memory.list_local":
 		var req struct {
 			Q string `json:"q"`
@@ -605,3 +665,54 @@ func clampDemo(v, lo, hi float64) float64 {
 	}
 	return math.Round(v*10) / 10
 }
+
+const demoArtifactSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" rx="20" fill="url(#bg)"/>
+  <circle cx="520" cy="90" r="110" fill="#60a5fa" opacity="0.12"/>
+  <circle cx="140" cy="280" r="130" fill="#34d399" opacity="0.10"/>
+  <text x="48" y="88" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="28" font-weight="700">Topos Render Output</text>
+  <text x="48" y="122" fill="#94a3b8" font-family="monospace" font-size="15">OptiX 4K Pass · 11.2 ms avg · 68°C · 14.2 GB VRAM</text>
+  <rect x="48" y="162" width="544" height="14" rx="7" fill="#1e293b"/>
+  <rect x="48" y="162" width="468" height="14" rx="7" fill="url(#glow)"/>
+  <rect x="48" y="210" width="166" height="96" rx="14" fill="#111827" stroke="#334155"/>
+  <text x="68" y="246" fill="#60a5fa" font-family="monospace" font-size="24" font-weight="700">89 FPS</text>
+  <text x="68" y="276" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Realtime viewport</text>
+  <rect x="236" y="210" width="166" height="96" rx="14" fill="#111827" stroke="#334155"/>
+  <text x="256" y="246" fill="#34d399" font-family="monospace" font-size="24" font-weight="700">0 Drops</text>
+  <text x="256" y="276" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">240 frames baked</text>
+  <rect x="424" y="210" width="168" height="96" rx="14" fill="#111827" stroke="#334155"/>
+  <text x="444" y="246" fill="#fbbf24" font-family="monospace" font-size="24" font-weight="700">14.2 GB</text>
+  <text x="444" y="276" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13">Peak GPU memory</text>
+</svg>`
+
+const demoArtifactMD = `# GPU Render Benchmark Report
+
+Generated automatically on **gpu-rig** after the latest WGSL shader pass.
+
+## Summary
+- **Frames Rendered:** 240 (3840x2160)
+- **Average Frame Time:** ` + "`11.2 ms`" + ` (89.3 FPS)
+- **Peak VRAM:** ` + "`14.2 GB / 24.0 GB`" + `
+- **Thermal Peak:** ` + "`68°C`" + `
+
+## Next Steps
+1. Verify specular roughness on mobile viewport.
+2. Merge ` + "`feat/optix-bake`" + ` after visual sign-off.
+`
+
+const demoArtifactHTML = `<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#e5eefc;font-family:system-ui,sans-serif}
+.card{padding:28px 32px;border-radius:18px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);text-align:center}
+button{margin-top:14px;padding:8px 16px;border-radius:10px;border:0;background:#60a5fa;color:#08101c;font-weight:700;cursor:pointer}
+</style></head><body><div class="card"><h2>Interactive HTML Artifact</h2><p id="c">Clicks: 0</p><button onclick="document.getElementById('c').textContent='Clicks: '+(++window._n)">Tap me</button></div><script>window._n=0;</script></body></html>`

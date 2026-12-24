@@ -103,6 +103,26 @@ const I18N = {
     uploadErr: "Image upload failed: ",
     uploadTooLarge: "Image exceeds 15 MB limit",
     uploadBtnTitle: "Upload images (multi-select or paste)",
+    modeArt: "Artifacts",
+    filesBtn: "Files",
+    artMedia: "Media",
+    artAll: "Artifacts",
+    artBrowse: "Browse",
+    artUploads: "Uploads",
+    artCwd: "Workspace",
+    artHome: "Home",
+    artGo: "Go",
+    artLoading: "Scanning artifacts...",
+    artEmpty: "No matching artifacts found in this directory.",
+    artCopyPath: "Copy Path",
+    artCopied: "Copied",
+    artDownload: "Download",
+    artOpenNew: "Open Tab",
+    artRendered: "Rendered",
+    artRaw: "Raw",
+    artTooLargeText: "File is too large for inline text preview. Tap Download instead.",
+    artUnsupported: "Inline preview is not available for this file type. Tap Download to open locally.",
+    artItems: "items",
   },
   zh: {
     langBtn: "EN",
@@ -208,6 +228,26 @@ const I18N = {
     uploadErr: "图片上传失败: ",
     uploadTooLarge: "图片不能超过 15 MB",
     uploadBtnTitle: "上传图片到目标电脑（支持多选或直接粘贴截图）",
+    modeArt: "产物",
+    filesBtn: "产物",
+    artMedia: "图片/视频",
+    artAll: "全部产物",
+    artBrowse: "目录",
+    artUploads: "上传图",
+    artCwd: "工作区",
+    artHome: "主目录",
+    artGo: "跳转",
+    artLoading: "正在扫描产物...",
+    artEmpty: "该目录下暂无匹配的产物文件。",
+    artCopyPath: "复制路径",
+    artCopied: "已复制",
+    artDownload: "下载",
+    artOpenNew: "新标签打开",
+    artRendered: "渲染",
+    artRaw: "源码",
+    artTooLargeText: "文本文件过大，请直接点击下载查看。",
+    artUnsupported: "该文件类型暂不支持在线预览，请点击下载到本地打开。",
+    artItems: "项",
   },
 };
 
@@ -299,7 +339,12 @@ function applyStaticLang() {
   $("#nav-lbl-talk").textContent = t("navTalk");
   $("#m-mode-pty").textContent = t("modePty");
   $("#m-mode-snap").textContent = t("modeSnap");
+  if ($("#m-mode-art")) $("#m-mode-art").textContent = t("modeArt");
   $("#m-close").textContent = t("close");
+  if ($("#f-modal-close")) $("#f-modal-close").textContent = t("close");
+  if ($("#pv-copy-path")) $("#pv-copy-path").textContent = t("artCopyPath");
+  if ($("#pv-download")) $("#pv-download").textContent = t("artDownload");
+  if ($("#pv-close")) $("#pv-close").textContent = t("close");
   $("#m-src-visible").textContent = t("visible");
   $("#m-src-recent").textContent = t("history");
   $("#m-refresh").textContent = t("refresh");
@@ -474,6 +519,7 @@ function renderFleet() {
           <div class="meta-line">${esc(n.hello.os)}/${esc(n.hello.arch)} · ${esc(n.hello.easytier_ip || "-")} · up ${fmtUptime(m.uptime_sec)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
+          ${n.online ? `<button class="btn btn-sm" data-files="${esc(name)}">${t("filesBtn")}</button>` : ""}
           ${n.online ? `<button class="btn btn-sm" data-procs="${esc(name)}">${expProcs ? t("hideProcs") : t("procsBtn")}</button>` : ""}
           <button class="btn btn-sm" data-hist="${esc(name)}">${exp ? t("hideTrend") : t("showTrend")}</button>
         </div>
@@ -842,6 +888,10 @@ function bindEvents() {
     };
   });
 
+  document.querySelectorAll("[data-files]").forEach((btn) => {
+    btn.onclick = () => openNodeFilesModal(btn.dataset.files);
+  });
+
   document.querySelectorAll("[data-procs]").forEach((btn) => {
     btn.onclick = async () => {
       const name = btn.dataset.procs;
@@ -1117,17 +1167,42 @@ function setAgentMode(mode, note = "") {
   state.agentMode = mode;
   $("#m-mode-pty").classList.toggle("btn-primary", mode === "pty");
   $("#m-mode-snap").classList.toggle("btn-primary", mode === "snap");
+  if ($("#m-mode-art")) $("#m-mode-art").classList.toggle("btn-primary", mode === "art");
   $("#m-pty-wrap").classList.toggle("hidden", mode !== "pty");
   $("#m-snap-wrap").classList.toggle("hidden", mode !== "snap");
+  if ($("#m-art-wrap")) $("#m-art-wrap").classList.toggle("hidden", mode !== "art");
+  if ($("#m-quick-keys")) $("#m-quick-keys").classList.toggle("hidden", mode === "art");
+  if ($("#m-prompt-form")) $("#m-prompt-form").classList.toggle("hidden", mode === "art");
+  if (mode === "art" && $("#m-upload-status")) $("#m-upload-status").classList.add("hidden");
   $("#m-snap-note").textContent = note;
 
   if (!state.activeAgent) return;
   if (mode === "pty") {
     stopSnapPoll();
-    startPTY(state.activeAgent.node, state.activeAgent.pane);
-  } else {
+    // Reuse live PTY if still open in background (e.g. returning from Artifacts tab)
+    if (state.termWS && state.termWS.readyState === WebSocket.OPEN && state.xterm) {
+      requestAnimationFrame(() => {
+        try {
+          state.fitAddon?.fit();
+          state.termWS.send(JSON.stringify({ type: "resize", cols: state.xterm.cols, rows: state.xterm.rows }));
+        } catch {}
+      });
+    } else {
+      startPTY(state.activeAgent.node, state.activeAgent.pane);
+    }
+  } else if (mode === "snap") {
     teardownPTY();
     startSnapPoll(state.activeAgent.node, state.activeAgent.pane);
+  } else if (mode === "art") {
+    stopSnapPoll();
+    const ag = state.fleet.flatMap((n) => n.agents || []).find((a) => a.node_name === state.activeAgent.node && a.pane_id === state.activeAgent.pane);
+    openArtifactsInto($("#m-art-wrap"), {
+      node: state.activeAgent.node,
+      dir: ag?.cwd || "",
+      workspaceDir: ag?.cwd || "",
+      mode: "recent",
+      filter: "artifacts",
+    });
   }
 }
 
@@ -1432,6 +1507,10 @@ function closeAgentModal(opts = {}) {
   teardownPTY();
   const bar = $("#m-tab-bar");
   if (bar) { bar.classList.add("hidden"); bar.innerHTML = ""; }
+  const art = $("#m-art-wrap");
+  if (art) { art.classList.add("hidden"); art.innerHTML = ""; }
+  if ($("#m-quick-keys")) $("#m-quick-keys").classList.remove("hidden");
+  if ($("#m-prompt-form")) $("#m-prompt-form").classList.remove("hidden");
   const up = $("#m-upload-status");
   if (up) { up.classList.add("hidden"); up.textContent = ""; }
   hideModal($("#agent-modal"));
@@ -1582,6 +1661,7 @@ syncVisualViewport();
 $("#m-close").onclick = closeAgentModal;
 $("#m-mode-pty").onclick = () => setAgentMode("pty");
 $("#m-mode-snap").onclick = () => setAgentMode("snap");
+if ($("#m-mode-art")) $("#m-mode-art").onclick = () => setAgentMode("art");
 $("#m-refresh").onclick = () => state.activeAgent && startSnapPoll(state.activeAgent.node, state.activeAgent.pane);
 $("#m-src-visible").onclick = () => {
   state.snapSource = "visible";
@@ -1987,6 +2067,442 @@ $("#new-ag-form").onsubmit = async (e) => {
     if (btn) { btn.disabled = false; btn.textContent = t("newAgSubmit"); }
   }
 };
+
+// --- Artifacts Browser & Full-Screen Preview Lightbox ---
+const ART_ICONS = {
+  dir: `<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+  video: `<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>`,
+  audio: `<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
+  markdown: `<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`,
+  html: `<svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
+  pdf: `<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>`,
+  text: `<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
+  other: `<svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>`,
+};
+
+function fmtBytes(n) {
+  const b = Number(n || 0);
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function fmtRelTime(unixSec) {
+  if (!unixSec) return "";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000 - unixSec));
+  if (diff < 60) return state.lang === "zh" ? "刚刚" : "now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+  return `${Math.floor(diff / 86400)}d`;
+}
+
+function nodeFileURL(node, filePath, download = false) {
+  const qs = new URLSearchParams({ path: filePath });
+  if (download) qs.set("download", "1");
+  return `/api/nodes/${encodeURIComponent(node)}/file?${qs.toString()}`;
+}
+
+function renderMarkdownSafe(md) {
+  const blocks = [];
+  const placeholder = (html) => {
+    blocks.push(html);
+    return `\u0000BLOCK${blocks.length - 1}\u0000`;
+  };
+  let src = String(md || "").replace(/\r\n/g, "\n");
+  src = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) =>
+    placeholder(`<pre><code>${esc(code)}</code></pre>`)
+  );
+  const inlineFmt = (line) =>
+    esc(line)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+
+  const lines = src.split("\n");
+  let out = "";
+  let inList = false;
+  const closeList = () => { if (inList) { out += "</ul>"; inList = false; } };
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    const bm = line.match(/^\u0000BLOCK(\d+)\u0000$/);
+    if (bm) { closeList(); out += blocks[Number(bm[1])]; continue; }
+    if (!line.trim()) { closeList(); continue; }
+    const hm = line.match(/^(#{1,3})\s+(.*)$/);
+    if (hm) { closeList(); const lv = hm[1].length; out += `<h${lv}>${inlineFmt(hm[2])}</h${lv}>`; continue; }
+    const bq = line.match(/^>\s?(.*)$/);
+    if (bq) { closeList(); out += `<blockquote>${inlineFmt(bq[1])}</blockquote>`; continue; }
+    const lm = line.match(/^\s*(?:[-*+]|\d+\.)\s+(.*)$/);
+    if (lm) {
+      if (!inList) { out += "<ul>"; inList = true; }
+      out += `<li>${inlineFmt(lm[1])}</li>`;
+      continue;
+    }
+    closeList();
+    out += `<p>${inlineFmt(line)}</p>`;
+  }
+  closeList();
+  return out;
+}
+
+const previewState = {
+  node: "",
+  entries: [],
+  idx: 0,
+  mdRaw: false,
+  touchStartX: null,
+};
+
+function stopPreviewMedia() {
+  const stage = $("#pv-stage");
+  if (!stage) return;
+  stage.querySelectorAll("video, audio").forEach((m) => {
+    try { m.pause(); m.removeAttribute("src"); m.load(); } catch {}
+  });
+}
+
+function closeArtifactPreview() {
+  stopPreviewMedia();
+  hideModal($("#preview-modal"));
+  const stage = $("#pv-stage");
+  if (stage) setTimeout(() => { if ($("#preview-modal")?.classList.contains("hidden")) stage.innerHTML = ""; }, 420);
+}
+
+async function renderPreviewStage() {
+  const stage = $("#pv-stage");
+  const entry = previewState.entries[previewState.idx];
+  if (!stage || !entry) return;
+  stopPreviewMedia();
+
+  const url = nodeFileURL(previewState.node, entry.path, false);
+  const dlUrl = nodeFileURL(previewState.node, entry.path, true);
+  $("#pv-title").textContent = entry.name;
+  $("#pv-sub").textContent = `${previewState.node} · ${fmtBytes(entry.size)} · ${entry.rel_path || entry.path}`;
+  const dlBtn = $("#pv-download");
+  if (dlBtn) {
+    dlBtn.href = dlUrl;
+    dlBtn.download = entry.name;
+    dlBtn.textContent = t("artDownload");
+  }
+  const cpBtn = $("#pv-copy-path");
+  if (cpBtn) cpBtn.textContent = t("artCopyPath");
+
+  const nav = $("#pv-nav");
+  if (previewState.entries.length > 1) {
+    nav.classList.remove("hidden");
+    $("#pv-counter").textContent = `${previewState.idx + 1} / ${previewState.entries.length}`;
+    $("#pv-prev").disabled = previewState.idx <= 0;
+    $("#pv-next").disabled = previewState.idx >= previewState.entries.length - 1;
+  } else {
+    nav.classList.add("hidden");
+  }
+
+  if (entry.kind === "image") {
+    stage.innerHTML = `<img class="pv-img" src="${esc(url)}" alt="${esc(entry.name)}" />`;
+    const img = stage.querySelector(".pv-img");
+    if (img) img.onclick = () => img.classList.toggle("zoomed");
+    return;
+  }
+
+  if (entry.kind === "video") {
+    stage.innerHTML = `<video class="pv-video" controls playsinline autoplay preload="metadata" src="${esc(url)}"></video>`;
+    return;
+  }
+
+  if (entry.kind === "audio") {
+    stage.innerHTML = `
+      <div class="pv-audio-card">
+        <div class="art-ico-tile audio">${ART_ICONS.audio}</div>
+        <div style="font-weight:700;text-align:center;overflow-wrap:anywhere">${esc(entry.name)}</div>
+        <div class="muted" style="font-family:var(--mono);font-size:11.5px">${fmtBytes(entry.size)}</div>
+        <audio controls autoplay src="${esc(url)}"></audio>
+      </div>`;
+    return;
+  }
+
+  if (entry.kind === "html") {
+    stage.innerHTML = `<iframe class="pv-iframe" sandbox="allow-scripts" src="${esc(url)}"></iframe>`;
+    return;
+  }
+
+  if (entry.kind === "pdf") {
+    stage.innerHTML = `
+      <div class="pv-doc-wrap">
+        <div class="pv-doc-bar">
+          <span class="muted" style="font-family:var(--mono);font-size:11.5px">PDF · ${fmtBytes(entry.size)}</span>
+          <a class="btn btn-sm btn-primary" href="${esc(url)}" target="_blank" rel="noopener">${t("artOpenNew")}</a>
+        </div>
+        <iframe class="pv-iframe" src="${esc(url)}"></iframe>
+      </div>`;
+    return;
+  }
+
+  if (entry.kind === "markdown" || entry.kind === "text") {
+    if (entry.size > 1536 * 1024) {
+      stage.innerHTML = `<div class="pv-audio-card"><div class="art-ico-tile">${ART_ICONS.text}</div><div class="muted" style="text-align:center">${t("artTooLargeText")}</div><a class="btn btn-primary" href="${esc(dlUrl)}" download="${esc(entry.name)}">${t("artDownload")}</a></div>`;
+      return;
+    }
+    stage.innerHTML = `<div class="muted">${t("artLoading")}</div>`;
+    try {
+      const resp = await fetch(url, { credentials: "same-origin" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      let text = await resp.text();
+      if (entry.kind === "markdown") {
+        const drawMd = () => {
+          stage.innerHTML = `
+            <div class="pv-doc-wrap">
+              <div class="pv-doc-bar">
+                <span class="muted" style="font-family:var(--mono);font-size:11.5px">Markdown · ${fmtBytes(entry.size)}</span>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn btn-sm ${!previewState.mdRaw ? "btn-primary" : ""}" id="pv-md-rend">${t("artRendered")}</button>
+                  <button type="button" class="btn btn-sm ${previewState.mdRaw ? "btn-primary" : ""}" id="pv-md-raw">${t("artRaw")}</button>
+                </div>
+              </div>
+              ${previewState.mdRaw ? `<pre class="pv-code">${esc(text)}</pre>` : `<div class="pv-md">${renderMarkdownSafe(text)}</div>`}
+            </div>`;
+          const rBtn = $("#pv-md-rend");
+          const rawBtn = $("#pv-md-raw");
+          if (rBtn) rBtn.onclick = () => { previewState.mdRaw = false; drawMd(); };
+          if (rawBtn) rawBtn.onclick = () => { previewState.mdRaw = true; drawMd(); };
+        };
+        drawMd();
+      } else {
+        if (/\.json$/i.test(entry.name)) {
+          try { text = JSON.stringify(JSON.parse(text), null, 2); } catch {}
+        }
+        stage.innerHTML = `
+          <div class="pv-doc-wrap">
+            <div class="pv-doc-bar">
+              <span class="muted" style="font-family:var(--mono);font-size:11.5px">${esc(entry.name)} · ${fmtBytes(entry.size)}</span>
+            </div>
+            <pre class="pv-code">${esc(text)}</pre>
+          </div>`;
+      }
+    } catch (e) {
+      stage.innerHTML = `<div class="muted">${esc(e.message)}</div>`;
+    }
+    return;
+  }
+
+  stage.innerHTML = `
+    <div class="pv-audio-card">
+      <div class="art-ico-tile">${ART_ICONS.other}</div>
+      <div style="font-weight:700;text-align:center;overflow-wrap:anywhere">${esc(entry.name)}</div>
+      <div class="muted" style="font-size:12px;text-align:center">${t("artUnsupported")}</div>
+      <a class="btn btn-primary" href="${esc(dlUrl)}" download="${esc(entry.name)}">${t("artDownload")} (${fmtBytes(entry.size)})</a>
+    </div>`;
+}
+
+function openArtifactPreview(node, entries, idx) {
+  previewState.node = node;
+  previewState.entries = entries;
+  previewState.idx = Math.max(0, Math.min(entries.length - 1, idx));
+  previewState.mdRaw = false;
+  showModal($("#preview-modal"));
+  renderPreviewStage();
+}
+
+$("#pv-close").onclick = closeArtifactPreview;
+$("#pv-prev").onclick = () => {
+  if (previewState.idx > 0) { previewState.idx--; renderPreviewStage(); }
+};
+$("#pv-next").onclick = () => {
+  if (previewState.idx < previewState.entries.length - 1) { previewState.idx++; renderPreviewStage(); }
+};
+$("#pv-copy-path").onclick = async () => {
+  const entry = previewState.entries[previewState.idx];
+  if (!entry) return;
+  try {
+    await navigator.clipboard.writeText(entry.path);
+    $("#pv-copy-path").textContent = t("artCopied");
+    setTimeout(() => { if ($("#pv-copy-path")) $("#pv-copy-path").textContent = t("artCopyPath"); }, 1400);
+  } catch {}
+};
+
+// Swipe left/right on preview stage to flip media like iOS Photos
+const pvStageEl = $("#pv-stage");
+if (pvStageEl) {
+  pvStageEl.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) previewState.touchStartX = e.touches[0].clientX;
+  }, { passive: true });
+  pvStageEl.addEventListener("touchend", (e) => {
+    if (previewState.touchStartX === null || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - previewState.touchStartX;
+    previewState.touchStartX = null;
+    const curImg = pvStageEl.querySelector(".pv-img.zoomed");
+    if (curImg) return;
+    if (dx < -60 && previewState.idx < previewState.entries.length - 1) {
+      previewState.idx++;
+      renderPreviewStage();
+    } else if (dx > 60 && previewState.idx > 0) {
+      previewState.idx--;
+      renderPreviewStage();
+    }
+  }, { passive: true });
+}
+
+document.addEventListener("keydown", (e) => {
+  const pv = $("#preview-modal");
+  if (!pv || pv.classList.contains("hidden")) return;
+  if (e.key === "Escape") { e.preventDefault(); closeArtifactPreview(); }
+  else if (e.key === "ArrowLeft" && previewState.idx > 0) { previewState.idx--; renderPreviewStage(); }
+  else if (e.key === "ArrowRight" && previewState.idx < previewState.entries.length - 1) { previewState.idx++; renderPreviewStage(); }
+});
+
+function openArtifactsInto(container, opts) {
+  if (!container) return;
+  const ctx = {
+    node: opts.node,
+    dir: opts.dir || "",
+    workspaceDir: opts.workspaceDir || "",
+    homeDir: "",
+    uploadsDir: "",
+    parentDir: "",
+    mode: opts.mode || "recent",
+    filter: opts.filter || "artifacts",
+    entries: [],
+    loading: false,
+    error: "",
+  };
+
+  const renderBrowser = () => {
+    const previewable = ctx.entries.filter((e) => !e.is_dir);
+    container.innerHTML = `
+      <div class="art-toolbar">
+        <button type="button" class="btn btn-sm ${ctx.mode === "recent" && ctx.filter === "media" ? "active" : ""}" data-art-mode="media">${t("artMedia")}</button>
+        <button type="button" class="btn btn-sm ${ctx.mode === "recent" && ctx.filter === "artifacts" ? "active" : ""}" data-art-mode="artifacts">${t("artAll")}</button>
+        <button type="button" class="btn btn-sm ${ctx.mode === "browse" ? "active" : ""}" data-art-mode="browse">${t("artBrowse")}</button>
+        ${ctx.workspaceDir ? `<button type="button" class="btn btn-sm" data-art-jump="cwd">${t("artCwd")}</button>` : ""}
+        ${ctx.uploadsDir ? `<button type="button" class="btn btn-sm" data-art-jump="uploads">${t("artUploads")}</button>` : ""}
+        ${ctx.homeDir ? `<button type="button" class="btn btn-sm" data-art-jump="home">${t("artHome")}</button>` : ""}
+        ${ctx.mode === "browse" && ctx.parentDir ? `<button type="button" class="btn btn-sm" data-art-jump="parent">↑ ..</button>` : ""}
+        <button type="button" class="btn btn-sm" data-art-refresh="1" style="margin-left:auto">${t("refresh")}</button>
+      </div>
+      <form class="art-path-form" data-art-path-form="1">
+        <input type="text" class="art-path-input" value="${esc(ctx.dir)}" placeholder="~/..." autocomplete="off" spellcheck="false" />
+        <button type="submit" class="btn btn-sm">${t("artGo")}</button>
+      </form>
+      <div class="art-scroll">
+        ${ctx.loading ? `<div class="art-empty">${t("artLoading")}</div>` : ""}
+        ${!ctx.loading && ctx.error ? `<div class="art-empty" style="color:var(--red)">${esc(ctx.error)}</div>` : ""}
+        ${!ctx.loading && !ctx.error && !ctx.entries.length ? `<div class="art-empty">${t("artEmpty")}</div>` : ""}
+        ${!ctx.loading && !ctx.error && ctx.entries.length ? `
+          <div class="art-grid">
+            ${ctx.entries.map((item, i) => {
+              const ext = (item.name.split(".").pop() || "").slice(0, 5);
+              let thumb = "";
+              if (item.is_dir) {
+                thumb = `<div class="art-ico-tile dir">${ART_ICONS.dir}</div>`;
+              } else if (item.kind === "image") {
+                const u = nodeFileURL(ctx.node, item.path);
+                thumb = `<img loading="lazy" src="${esc(u)}" alt="${esc(item.name)}" /><span class="art-kind-tag image">${esc(ext || "IMG")}</span>`;
+              } else if (item.kind === "video") {
+                const u = nodeFileURL(ctx.node, item.path) + "#t=0.5";
+                thumb = `<video preload="metadata" muted playsinline src="${esc(u)}"></video><span class="art-play-badge">${ART_ICONS.video}</span><span class="art-kind-tag video">${esc(ext || "VID")}</span>`;
+              } else {
+                const ico = ART_ICONS[item.kind] || ART_ICONS.other;
+                thumb = `<div class="art-ico-tile ${esc(item.kind)}">${ico}</div><span class="art-kind-tag ${esc(item.kind)}">${esc(ext || item.kind)}</span>`;
+              }
+              const sub = item.is_dir
+                ? (fmtRelTime(item.mod_time) || "dir")
+                : `${fmtBytes(item.size)} · ${fmtRelTime(item.mod_time)}${item.rel_path && item.rel_path !== item.name ? " · " + item.rel_path : ""}`;
+              return `<button type="button" class="art-card" data-art-idx="${i}">
+                <div class="art-thumb">${thumb}</div>
+                <div class="art-meta">
+                  <div class="art-name" title="${esc(item.name)}">${esc(item.name)}</div>
+                  <div class="art-sub" title="${esc(item.rel_path || item.path)}">${esc(sub)}</div>
+                </div>
+              </button>`;
+            }).join("")}
+          </div>
+          <div class="muted" style="text-align:center;font-size:11px;margin-top:12px">${ctx.entries.length} ${t("artItems")}</div>
+        ` : ""}
+      </div>
+    `;
+
+    container.querySelectorAll("[data-art-mode]").forEach((btn) => {
+      btn.onclick = () => {
+        const m = btn.dataset.artMode;
+        if (m === "media") { ctx.mode = "recent"; ctx.filter = "media"; }
+        else if (m === "artifacts") { ctx.mode = "recent"; ctx.filter = "artifacts"; }
+        else { ctx.mode = "browse"; ctx.filter = "all"; }
+        fetchFiles();
+      };
+    });
+    container.querySelectorAll("[data-art-jump]").forEach((btn) => {
+      btn.onclick = () => {
+        const j = btn.dataset.artJump;
+        if (j === "cwd" && ctx.workspaceDir) ctx.dir = ctx.workspaceDir;
+        else if (j === "uploads" && ctx.uploadsDir) { ctx.dir = ctx.uploadsDir; ctx.mode = "recent"; ctx.filter = "media"; }
+        else if (j === "home" && ctx.homeDir) ctx.dir = ctx.homeDir;
+        else if (j === "parent" && ctx.parentDir) { ctx.dir = ctx.parentDir; ctx.mode = "browse"; ctx.filter = "all"; }
+        fetchFiles();
+      };
+    });
+    const refBtn = container.querySelector("[data-art-refresh]");
+    if (refBtn) refBtn.onclick = () => fetchFiles();
+    const pForm = container.querySelector("[data-art-path-form]");
+    if (pForm) pForm.onsubmit = (e) => {
+      e.preventDefault();
+      const val = pForm.querySelector(".art-path-input")?.value.trim();
+      if (val) { ctx.dir = val; fetchFiles(); }
+    };
+    container.querySelectorAll("[data-art-idx]").forEach((card) => {
+      card.onclick = () => {
+        const item = ctx.entries[Number(card.dataset.artIdx)];
+        if (!item) return;
+        if (item.is_dir) {
+          ctx.dir = item.path;
+          ctx.mode = "browse";
+          ctx.filter = "all";
+          fetchFiles();
+          return;
+        }
+        const pIdx = previewable.findIndex((x) => x.path === item.path);
+        openArtifactPreview(ctx.node, previewable, pIdx >= 0 ? pIdx : 0);
+      };
+    });
+  };
+
+  const fetchFiles = async () => {
+    ctx.loading = true;
+    ctx.error = "";
+    renderBrowser();
+    try {
+      const qs = new URLSearchParams({ mode: ctx.mode, filter: ctx.filter, limit: "90" });
+      if (ctx.dir) qs.set("dir", ctx.dir);
+      const res = await api(`/api/nodes/${encodeURIComponent(ctx.node)}/files?${qs.toString()}`);
+      ctx.dir = res.dir || ctx.dir;
+      ctx.homeDir = res.home_dir || ctx.homeDir;
+      ctx.uploadsDir = res.uploads_dir || ctx.uploadsDir;
+      ctx.parentDir = res.parent_dir || "";
+      ctx.entries = res.entries || [];
+    } catch (e) {
+      ctx.error = e.message || "load failed";
+      ctx.entries = [];
+    } finally {
+      ctx.loading = false;
+      renderBrowser();
+    }
+  };
+
+  fetchFiles();
+}
+
+function openNodeFilesModal(node) {
+  $("#f-modal-title").textContent = `${node} · ${t("modeArt")}`;
+  $("#f-modal-sub").textContent = `${node} · ${t("artMedia")} & ${t("artBrowse")}`;
+  showModal($("#files-modal"));
+  openArtifactsInto($("#f-art-wrap"), {
+    node,
+    dir: "",
+    mode: "recent",
+    filter: "artifacts",
+  });
+}
+
+$("#f-modal-close").onclick = () => hideModal($("#files-modal"));
 
 async function bootstrap() {
   if ("serviceWorker" in navigator) {

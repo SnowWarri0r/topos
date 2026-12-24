@@ -301,6 +301,16 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 		}
 	case "node.top_procs":
 		result = metrics.CollectTopProcs(ctx, 5)
+	case "fs.list":
+		var p proto.FileListReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			result, err = listNodeFiles(ctx, p)
+		}
+	case "fs.read":
+		var p proto.FileReadReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			result, err = readNodeFileChunk(p)
+		}
 	case "memory.list_local":
 		var p struct {
 			Q string `json:"q"`
