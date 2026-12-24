@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <title>Topos · Mesh Control</title>
   <link rel="stylesheet" href="/vendor/xterm.css" />
-  <link rel="stylesheet" href="/app.css?v=22" />
+  <link rel="stylesheet" href="/app.css?v=23" />
 </head>
 <body>
   <div id="app">
@@ -30,7 +30,8 @@
 
     <main id="main-view" class="main"></main>
 
-    <nav class="bottom-nav">
+    <nav class="bottom-nav" id="bottom-nav">
+      <div class="nav-pill-bg" id="nav-pill-bg"></div>
       <button class="nav-btn active" data-tab="fleet">
         <span class="nav-ico"><svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg></span><span id="nav-lbl-fleet">Fleet</span>
       </button>
@@ -141,6 +142,6 @@
 
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/addon-fit.js"></script>
-  <script src="/app.js?v=22" type="module"></script>
+  <script src="/app.js?v=23" type="module"></script>
 </body>
 </html>

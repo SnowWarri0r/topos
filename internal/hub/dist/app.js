@@ -259,13 +259,17 @@ function showModal(el) {
   if (!el) return;
   clearTimeout(el._hideTimer);
   el.classList.remove("hidden");
-  requestAnimationFrame(() => el.classList.add("open"));
+  // Force layout + double rAF so Chromium/Safari never batch display:flex and .open into 1 frame
+  void el.offsetHeight;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => el.classList.add("open"));
+  });
 }
 function hideModal(el) {
   if (!el) return;
   el.classList.remove("open");
   clearTimeout(el._hideTimer);
-  el._hideTimer = setTimeout(() => el.classList.add("hidden"), 260);
+  el._hideTimer = setTimeout(() => el.classList.add("hidden"), 440);
 }
 
 function formatTalkReply(raw, fallbackTarget) {
@@ -1644,8 +1648,21 @@ document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
 const promptInputEl = $("#m-prompt-input");
 function autoGrowPrompt() {
   if (!promptInputEl) return;
-  promptInputEl.style.height = "auto";
-  const nextH = Math.max(38, Math.min(126, promptInputEl.scrollHeight));
+  const maxH = 132;
+  const prevH = promptInputEl.getBoundingClientRect().height || 38;
+  promptInputEl.style.transition = "none";
+  promptInputEl.style.height = "38px";
+  const measured = promptInputEl.scrollHeight;
+  const nextH = Math.max(38, Math.min(maxH, measured));
+  promptInputEl.style.overflowY = measured > maxH ? "auto" : "hidden";
+  if (Math.abs(nextH - prevH) < 1) {
+    promptInputEl.style.height = `${nextH}px`;
+    promptInputEl.style.transition = "";
+    return;
+  }
+  promptInputEl.style.height = `${prevH}px`;
+  void promptInputEl.offsetHeight;
+  promptInputEl.style.transition = "";
   promptInputEl.style.height = `${nextH}px`;
 }
 
@@ -1831,10 +1848,16 @@ function parseURLRoute() {
   return { tab, filter, scope, openAgent };
 }
 
+const TAB_ORDER = ["fleet", "agents", "memory", "talk"];
 function setActiveNavTab(tab) {
   document.querySelectorAll(".nav-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
   });
+  const pill = $("#nav-pill-bg");
+  const idx = TAB_ORDER.indexOf(tab);
+  if (pill && idx >= 0) {
+    pill.style.transform = `translate3d(${idx * 100}%, 0, 0)`;
+  }
 }
 
 function navigateTab(tab, opts = {}) {
