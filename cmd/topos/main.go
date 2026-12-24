@@ -24,6 +24,7 @@ func main() {
 	approvalNodes := flag.String("approval-nodes", "", "Comma-separated protected nodes requiring manual approval for incoming agent talk (e.g. work-laptop)")
 	ntfyURL := flag.String("ntfy-url", os.Getenv("TOPOS_NTFY_URL"), "ntfy alert webhook URL (e.g. https://ntfy.example.com/alerts)")
 	ntfyToken := flag.String("ntfy-token", os.Getenv("TOPOS_NTFY_TOKEN"), "ntfy Bearer token")
+	uiURL := flag.String("ui-url", os.Getenv("TOPOS_UI_URL"), "Base Web UI URL for clickable ntfy notification deep links (default: http://<listen>)")
 	minDiskGB := flag.Float64("min-disk-gb", 15, "Low disk alert threshold in GB")
 	maxGPUTemp := flag.Float64("max-gpu-temp", 85, "GPU temperature alert threshold in C")
 	demo := flag.Bool("demo", false, "Run standalone demo mode with simulated fleet, metrics, terminal, and approval flow")
@@ -55,6 +56,14 @@ func main() {
 		}
 	}
 
+	effectiveUIURL := strings.TrimRight(strings.TrimSpace(*uiURL), "/")
+	if effectiveUIURL == "" {
+		addr := strings.TrimSpace(*listen)
+		if addr != "" && !strings.HasPrefix(addr, ":") && !strings.HasPrefix(addr, "0.0.0.0:") && !strings.HasPrefix(addr, "[::]:") {
+			effectiveUIURL = "http://" + addr
+		}
+	}
+
 	srv, err := hub.NewServer(hub.Config{
 		ListenAddr:    *listen,
 		Token:         effectiveToken,
@@ -65,6 +74,7 @@ func main() {
 		Alert: hub.AlertConfig{
 			NtfyURL:       *ntfyURL,
 			NtfyToken:     *ntfyToken,
+			UIURL:         effectiveUIURL,
 			MinDiskFreeGB: *minDiskGB,
 			MaxGPUTempC:   *maxGPUTemp,
 		},

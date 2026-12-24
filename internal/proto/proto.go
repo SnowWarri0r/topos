@@ -295,3 +295,9 @@ type MetricPoint struct {
 	NetRxKBps  float64 `json:"net_rx_kbps"`
 	NetTxKBps  float64 `json:"net_tx_kbps"`
 }
+
+type AgentWatch struct {
+	NodeName  string    `json:"node_name"`
+	PaneID    string    `json:"pane_id"`
+	CreatedAt time.Time `json:"created_at"`
+}

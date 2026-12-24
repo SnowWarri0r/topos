@@ -70,6 +70,9 @@ type Server struct {
 	pendingRPC    map[string]chan proto.WSMessage
 	termMu        sync.Mutex
 	termSinks     map[string]chan proto.WSMessage
+	watchMu       sync.Mutex
+	watches       map[string]*watchRuntime
+	watchSettle   time.Duration
 	sseMu         sync.Mutex
 	sseClients    map[chan string]struct{}
 	upgrader      websocket.Upgrader
@@ -107,6 +110,8 @@ func NewServer(cfg Config) (*Server, error) {
 		nodes:       make(map[string]*nodeState),
 		pendingRPC:  make(map[string]chan proto.WSMessage),
 		termSinks:   make(map[string]chan proto.WSMessage),
+		watches:     make(map[string]*watchRuntime),
+		watchSettle: defaultWatchSettle,
 		sseClients:  make(map[chan string]struct{}),
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool { return true },
@@ -114,14 +119,17 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 	if cfg.Demo {
 		s.initDemo(cfg.DBPath)
-	} else if persisted, err := db.LoadNodes(); err == nil {
-		for name, info := range persisted {
-			s.nodes[name] = &nodeState{
-				Hello:    info.Hello,
-				Online:   false,
-				LastSeen: info.LastSeen,
+	} else {
+		if persisted, err := db.LoadNodes(); err == nil {
+			for name, info := range persisted {
+				s.nodes[name] = &nodeState{
+					Hello:    info.Hello,
+					Online:   false,
+					LastSeen: info.LastSeen,
+				}
 			}
 		}
+		s.loadWatchesFromDB()
 	}
 	go s.maintenanceLoop()
 	return s, nil
@@ -221,6 +229,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/nodes/", s.withAuth(s.handleNodeSub))
 	mux.HandleFunc("/api/agents", s.withAuth(s.handleAgentsList))
 	mux.HandleFunc("/api/agents/", s.withAuth(s.handleAgentAction))
+	mux.HandleFunc("/api/watches", s.withAuth(s.handleWatches))
 	mux.HandleFunc("/api/memories", s.withAuth(s.handleMemories))
 	mux.HandleFunc("/api/project-acls", s.withAuth(s.handleProjectACLs))
 	mux.HandleFunc("/api/talk", s.withAuth(s.handleTalkList))
@@ -320,7 +329,11 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case ev := <-ch:
-			fmt.Fprintf(w, "event: update\ndata: %s\n\n", ev)
+			if strings.HasPrefix(ev, "notify:") {
+				fmt.Fprintf(w, "event: notify\ndata: %s\n\n", strings.TrimPrefix(ev, "notify:"))
+			} else {
+				fmt.Fprintf(w, "event: update\ndata: %s\n\n", ev)
+			}
 			flusher.Flush()
 		case <-keepalive.C:
 			fmt.Fprintf(w, ": keepalive\n\n")
@@ -419,7 +432,8 @@ func (s *Server) handleStationWS(w http.ResponseWriter, r *http.Request) {
 			if shouldPersist {
 				_ = s.db.InsertMetric(node, snap.Metrics)
 			}
-			s.alerter.CheckSnapshot(node, prevAgents, snap)
+			s.alerter.CheckSnapshot(node, prevAgents, snap, s.watchedPanesForNode(node))
+			s.evaluateWatches(node, snap.Agents, now)
 			s.broadcastSSE("fleet")
 
 		case "rpc_resp":
@@ -699,6 +713,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	})
 	writeJSON(w, 200, map[string]any{
 		"nodes":          list,
+		"watches":        s.listWatches(),
 		"approval_nodes": s.cfg.ApprovalNodes,
 		"demo":           s.demo != nil,
 		"server_time":    time.Now().UTC(),

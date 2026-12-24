@@ -107,6 +107,13 @@ CREATE TABLE IF NOT EXISTS talk_messages (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_talk_created ON talk_messages(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS agent_watches (
+  node_name TEXT NOT NULL,
+  pane_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (node_name, pane_id)
+);
 `); err != nil {
 		db.Close()
 		return nil, err
@@ -511,6 +518,42 @@ func (d *DB) ListTalkMessages(limit int) ([]proto.TalkMessage, error) {
 		res = append(res, m)
 	}
 	return res, nil
+}
+
+func (d *DB) SetAgentWatch(node, pane string, createdAt time.Time) error {
+	if createdAt.IsZero() {
+		createdAt = time.Now().UTC()
+	}
+	_, err := d.sql.Exec(`
+		INSERT INTO agent_watches(node_name, pane_id, created_at)
+		VALUES(?, ?, ?)
+		ON CONFLICT(node_name, pane_id) DO UPDATE SET created_at=excluded.created_at
+	`, node, pane, createdAt.Unix())
+	return err
+}
+
+func (d *DB) DeleteAgentWatch(node, pane string) error {
+	_, err := d.sql.Exec(`DELETE FROM agent_watches WHERE node_name=? AND pane_id=?`, node, pane)
+	return err
+}
+
+func (d *DB) ListAgentWatches() ([]proto.AgentWatch, error) {
+	rows, err := d.sql.Query(`SELECT node_name, pane_id, created_at FROM agent_watches ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]proto.AgentWatch, 0)
+	for rows.Next() {
+		var w proto.AgentWatch
+		var ts int64
+		if err := rows.Scan(&w.NodeName, &w.PaneID, &ts); err != nil {
+			continue
+		}
+		w.CreatedAt = time.Unix(ts, 0).UTC()
+		out = append(out, w)
+	}
+	return out, nil
 }
 
 func containsStr(list []string, target string) bool {

@@ -123,6 +123,10 @@ const I18N = {
     artTooLargeText: "File is too large for inline text preview. Tap Download instead.",
     artUnsupported: "Inline preview is not available for this file type. Tap Download to open locally.",
     artItems: "items",
+    watchOnTitle: "Watching (push when done or blocked) — tap to stop",
+    watchOffTitle: "Watch session (notify when done or waiting for input)",
+    watchDoneToast: "Finished",
+    watchBlockedToast: "Needs Input",
   },
   zh: {
     langBtn: "EN",
@@ -248,6 +252,10 @@ const I18N = {
     artTooLargeText: "文本文件过大，请直接点击下载查看。",
     artUnsupported: "该文件类型暂不支持在线预览，请点击下载到本地打开。",
     artItems: "项",
+    watchOnTitle: "已盯住（任务完成或待确认时推送通知），点击取消",
+    watchOffTitle: "盯住此会话（任务完工或卡确认时主动推送通知）",
+    watchDoneToast: "任务已完成",
+    watchBlockedToast: "等待确认",
   },
 };
 
@@ -255,6 +263,7 @@ const state = {
   lang: localStorage.getItem("topos_lang") || "en",
   tab: "fleet",
   fleet: [],
+  watches: new Set(),
   approvalNodes: [],
   history: {},
   historyHours: {},
@@ -290,6 +299,92 @@ const SVG_IMG = `<svg class="ico-sm" viewBox="0 0 24 24"><rect x="3" y="3" width
 const SVG_SPIN = `<svg class="ico-sm spin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
 const SVG_BAT = `<svg class="ico-xs" viewBox="0 0 24 24"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>`;
 const SVG_BAT_CHG = `<svg class="ico-xs" viewBox="0 0 24 24"><path d="M5 18H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.19M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3.19"/><line x1="23" y1="13" x2="23" y2="11"/><polyline points="11 6 7 12 13 12 9 18"/></svg>`;
+const SVG_BELL = `<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
+const SVG_BELL_ON = `<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/><circle cx="18.5" cy="5.5" r="2.8" fill="currentColor" stroke="none"/></svg>`;
+
+function isWatched(node, pane) {
+  return state.watches.has(`${node}|${pane}`);
+}
+
+function syncWatchesFromList(list) {
+  const next = new Set();
+  for (const w of list || []) {
+    if (w && w.node_name && w.pane_id) next.add(`${w.node_name}|${w.pane_id}`);
+  }
+  state.watches = next;
+  syncModalWatchBtn();
+}
+
+function syncModalWatchBtn() {
+  const btn = $("#m-watch-btn");
+  if (!btn) return;
+  if (!state.activeAgent) {
+    btn.classList.remove("watching");
+    btn.innerHTML = SVG_BELL;
+    return;
+  }
+  const on = isWatched(state.activeAgent.node, state.activeAgent.pane);
+  btn.classList.toggle("watching", on);
+  btn.innerHTML = on ? SVG_BELL_ON : SVG_BELL;
+  btn.title = on ? t("watchOnTitle") : t("watchOffTitle");
+}
+
+async function toggleAgentWatch(node, pane) {
+  try {
+    const res = await api("/api/watches", {
+      method: "POST",
+      body: JSON.stringify({ node, pane }),
+    });
+    if (Array.isArray(res.watches)) {
+      syncWatchesFromList(res.watches);
+    } else {
+      const k = `${node}|${pane}`;
+      if (res.watched) state.watches.add(k);
+      else state.watches.delete(k);
+      syncModalWatchBtn();
+    }
+    if (state.tab === "agents") render();
+  } catch {}
+}
+
+function showWatchToast(ev) {
+  const stack = $("#toast-stack");
+  if (!stack || !ev) return;
+  const isBlocked = ev.kind === "blocked";
+  const card = document.createElement("div");
+  card.className = "toast-card";
+  const heading = `${isBlocked ? t("watchBlockedToast") : t("watchDoneToast")} · ${ev.label || ev.pane}`;
+  card.innerHTML = `
+    <div class="toast-head">
+      <div class="toast-title"><span class="toast-dot ${isBlocked ? "blocked" : ""}"></span><span>${esc(heading)}</span></div>
+      <span class="pill">${esc(ev.node)}/${esc(ev.agent || "agent")}</span>
+    </div>
+    ${ev.snippet ? `<div class="toast-body">${esc(ev.snippet)}</div>` : ""}
+    <div class="toast-actions">
+      <button type="button" class="btn btn-sm btn-primary" data-toast-open="pty">${t("openTerm")}</button>
+      <button type="button" class="btn btn-sm" data-toast-open="art">${t("modeArt")}</button>
+      <button type="button" class="btn btn-sm" data-toast-dismiss="1" style="margin-left:auto">${t("close")}</button>
+    </div>
+  `;
+  const dismiss = () => {
+    card.classList.remove("show");
+    setTimeout(() => card.remove(), 350);
+  };
+  const timer = setTimeout(dismiss, 10000);
+  card.querySelectorAll("[data-toast-open]").forEach((b) => {
+    b.onclick = () => {
+      clearTimeout(timer);
+      dismiss();
+      openAgentModal(ev.node, ev.pane, { initialMode: b.dataset.toastOpen });
+    };
+  });
+  const closeBtn = card.querySelector("[data-toast-dismiss]");
+  if (closeBtn) closeBtn.onclick = () => { clearTimeout(timer); dismiss(); };
+
+  stack.prepend(card);
+  void card.offsetHeight;
+  requestAnimationFrame(() => card.classList.add("show"));
+}
 
 const t = (k) => (I18N[state.lang] || I18N.en)[k] || I18N.en[k] || k;
 const $ = (s) => document.querySelector(s);
@@ -672,6 +767,7 @@ function renderAgents() {
         const name = agentDisplayName(a);
         const sub = agentSubtitle(a);
         const tabCount = g.tabs.length;
+        const watched = g.tabs.some((tb) => isWatched(tb.node_name, tb.pane_id));
         return `<div class="card agent-card" data-open-agent="${esc(a.node_name)}|${esc(a.pane_id)}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
@@ -679,7 +775,10 @@ function renderAgents() {
               <span class="pill pill-purple">${esc(a.agent)}</span>
               ${tabCount > 1 ? `<span class="pill">${tabCount} ${t("tabsSuffix")}</span>` : ""}
             </div>
-            <span class="pill ${cls}">${esc(g.aggStatus)}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+              <button type="button" class="btn btn-sm watch-btn ${watched ? "watching" : ""}" data-watch-agent="${esc(a.node_name)}|${esc(a.pane_id)}" title="${esc(watched ? t("watchOnTitle") : t("watchOffTitle"))}">${watched ? SVG_BELL_ON : SVG_BELL}</button>
+              <span class="pill ${cls}">${esc(g.aggStatus)}</span>
+            </div>
           </div>
           <div class="agent-title">${a.workspace_num ? `<span class="muted">#${a.workspace_num}</span> ` : ""}${esc(name)}</div>
           ${sub ? `<div class="muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub)}</div>` : ""}
@@ -933,6 +1032,14 @@ function bindEvents() {
     }
     showModal($("#new-agent-modal"));
   };
+
+  document.querySelectorAll("[data-watch-agent]").forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const [node, pane] = btn.dataset.watchAgent.split("|");
+      toggleAgentWatch(node, pane);
+    };
+  });
 
   document.querySelectorAll("[data-open-agent]").forEach((card) => {
     card.onclick = () => {
@@ -1494,11 +1601,12 @@ async function openAgentModal(node, pane, opts = {}) {
   $("#m-agent-sub").textContent = `${node} · ${pane} · ${ag?.status || ""} · ${ag?.cwd || ""}`;
   showModal($("#agent-modal"));
   renderModalTabBar();
+  syncModalWatchBtn();
   syncVisualViewport();
   if (!opts.skipHistory) syncURL(false);
 
   // Live PTY works across macOS, Linux, and Windows (via herdr terminal session control), with Snapshot fallback
-  setAgentMode("pty", "");
+  setAgentMode(opts.initialMode || "pty", "");
 }
 
 function closeAgentModal(opts = {}) {
@@ -1662,6 +1770,9 @@ $("#m-close").onclick = closeAgentModal;
 $("#m-mode-pty").onclick = () => setAgentMode("pty");
 $("#m-mode-snap").onclick = () => setAgentMode("snap");
 if ($("#m-mode-art")) $("#m-mode-art").onclick = () => setAgentMode("art");
+if ($("#m-watch-btn")) $("#m-watch-btn").onclick = () => {
+  if (state.activeAgent) toggleAgentWatch(state.activeAgent.node, state.activeAgent.pane);
+};
 $("#m-refresh").onclick = () => state.activeAgent && startSnapPoll(state.activeAgent.node, state.activeAgent.pane);
 $("#m-src-visible").onclick = () => {
   state.snapSource = "visible";
@@ -1918,12 +2029,18 @@ function parseURLRoute() {
   const scopeRaw = params.get("scope") || "";
   const scope = ["shared", "project", "local"].includes(scopeRaw) ? scopeRaw : "shared";
   const openRaw = params.get("open") || "";
+  const viewRaw = params.get("view") || "";
   let openAgent = null;
   if (openRaw.includes("|")) {
     const idx = openRaw.indexOf("|");
     const node = openRaw.slice(0, idx);
     const pane = openRaw.slice(idx + 1);
-    if (node && pane) openAgent = { node, pane };
+    if (node && pane) openAgent = { node, pane, view: viewRaw };
+  } else if (openRaw.includes("/")) {
+    const idx = openRaw.indexOf("/");
+    const node = openRaw.slice(0, idx);
+    const pane = openRaw.slice(idx + 1);
+    if (node && pane) openAgent = { node, pane, view: viewRaw };
   }
   return { tab, filter, scope, openAgent };
 }
@@ -1982,6 +2099,7 @@ async function loadFleet() {
   const res = await api("/api/fleet");
   state.fleet = res.nodes || [];
   state.approvalNodes = res.approval_nodes || [];
+  if (Array.isArray(res.watches)) syncWatchesFromList(res.watches);
   updateBadges();
   if (state.activeAgent) renderModalTabBar();
   if (state.tab === "fleet" || state.tab === "agents") {
@@ -2035,6 +2153,9 @@ function connectSSE() {
     if (ev.data === "fleet") loadFleet().catch(() => {});
     else if (ev.data === "talk") loadTalks().catch(() => {});
     else if (ev.data === "memory" && state.tab === "memory") loadMemories().catch(() => {});
+  });
+  es.addEventListener("notify", (ev) => {
+    try { showWatchToast(JSON.parse(ev.data)); } catch {}
   });
 }
 
@@ -2524,7 +2645,10 @@ async function bootstrap() {
       state.tab === "memory" ? loadMemories() : Promise.resolve(),
     ]);
     if (initial.openAgent) {
-      openAgentModal(initial.openAgent.node, initial.openAgent.pane, { skipHistory: true });
+      openAgentModal(initial.openAgent.node, initial.openAgent.pane, {
+        skipHistory: true,
+        initialMode: initial.openAgent.view === "art" ? "art" : "pty",
+      });
     }
     connectSSE();
   } catch (e) {

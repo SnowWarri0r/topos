@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <title>Topos · Mesh Control</title>
   <link rel="stylesheet" href="/vendor/xterm.css" />
-  <link rel="stylesheet" href="/app.css?v=24" />
+  <link rel="stylesheet" href="/app.css?v=25" />
 </head>
 <body>
   <div id="app">
@@ -61,6 +61,7 @@
           <button class="btn btn-sm btn-primary" id="m-mode-pty">Live PTY</button>
           <button class="btn btn-sm" id="m-mode-snap">Snapshot</button>
           <button class="btn btn-sm" id="m-mode-art">Artifacts</button>
+          <button class="btn btn-sm watch-btn" id="m-watch-btn" title="Watch session"></button>
           <button class="btn btn-sm" id="m-close">Close</button>
         </div>
       </div>
@@ -181,8 +182,10 @@
     </div>
   </div>
 
+  <div id="toast-stack" class="toast-stack"></div>
+
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/addon-fit.js"></script>
-  <script src="/app.js?v=24" type="module"></script>
+  <script src="/app.js?v=25" type="module"></script>
 </body>
 </html>
