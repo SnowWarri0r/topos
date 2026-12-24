@@ -533,6 +533,27 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 		if err != nil {
 			return err.Error(), true
 		}
+		var talkResp struct {
+			Message proto.TalkMessage `json:"message"`
+		}
+		if json.Unmarshal(raw, &talkResp) == nil {
+			switch talkResp.Message.Status {
+			case "pending_approval":
+				return fmt.Sprintf(
+					"POLICY GATE — PENDING MANUAL APPROVAL (talk_id=%s).\n"+
+						"Target node %q is a protected node requiring user confirmation in Topos before delivery.\n"+
+						"DO NOT bypass this gate via local herdr, tmux, ssh, or any alternate channel.\n"+
+						"Stop here, inform the user to approve or deny in Topos, and optionally check status later via topos_talk_history(id=%q).\n\n%s",
+					talkResp.Message.ID, talkResp.Message.ToNode, talkResp.Message.ID, string(raw),
+				), false
+			case "denied":
+				return fmt.Sprintf(
+					"POLICY GATE — DENIED BY USER (talk_id=%s).\n"+
+						"DO NOT retry or bypass via local herdr, tmux, or ssh.\n\n%s",
+					talkResp.Message.ID, string(raw),
+				), true
+			}
+		}
 		return string(raw), false
 
 	case "topos_talk_history":

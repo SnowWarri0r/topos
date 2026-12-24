@@ -1044,8 +1044,9 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt: now,
 	}
 
-	// Approval gate for protected nodes (e.g. work-laptop) when called by another agent
-	if !req.SkipGate && req.FromNode != "user" && s.approvalSet[req.ToNode] {
+	// Approval gate for protected nodes (e.g. work-laptop) on CROSS-MACHINE agent calls only;
+	// same-node calls (from_node == to_node) are exempt since both sessions already share the host.
+	if !req.SkipGate && req.FromNode != "user" && !strings.EqualFold(req.FromNode, req.ToNode) && s.approvalSet[req.ToNode] {
 		msg.Status = "pending_approval"
 		_ = s.db.UpsertTalkMessage(msg)
 		s.broadcastSSE("talk")

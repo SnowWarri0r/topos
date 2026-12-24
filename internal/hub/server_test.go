@@ -132,14 +132,34 @@ func TestTalkApprovalGateAndStateTransitions(t *testing.T) {
 
 	// Poll briefly for async demo execution to mark done
 	deadline := time.Now().Add(2 * time.Second)
+	var approvedDone bool
 	for time.Now().Before(deadline) {
 		m, err := srv.db.GetTalkMessage(resp2.Message.ID)
 		if err == nil && m.Status == "done" && m.Reply != "" {
-			return
+			approvedDone = true
+			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	t.Fatal("approved talk message did not finish in demo mode")
+	if !approvedDone {
+		t.Fatal("approved talk message did not finish in demo mode")
+	}
+
+	// Same-node call on protected work-laptop (e.g. work-laptop/pane-other -> work-laptop/pane-301)
+	// must NOT pause in pending_approval (approval gate is cross-machine only)
+	sameNodeBody := `{"from_node":"work-laptop","from_agent":"pane-302","to_node":"work-laptop","to_agent":"pane-301","content":"local sync","hops":1}`
+	sameRR := httptest.NewRecorder()
+	h.ServeHTTP(sameRR, httptest.NewRequest(http.MethodPost, "/api/talk/send", bytes.NewBufferString(sameNodeBody)))
+	if sameRR.Code != http.StatusAccepted {
+		t.Fatalf("same-node talk expected 202, got %d (%s)", sameRR.Code, sameRR.Body.String())
+	}
+	var sameResp struct {
+		Message proto.TalkMessage `json:"message"`
+	}
+	_ = json.Unmarshal(sameRR.Body.Bytes(), &sameResp)
+	if sameResp.Message.Status == "pending_approval" {
+		t.Fatalf("same-node call on protected node should not pause for approval, got %+v", sameResp.Message)
+	}
 }
 
 func TestDemoModeEndpoints(t *testing.T) {

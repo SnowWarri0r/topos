@@ -242,3 +242,23 @@ func TestMCPSelfIdentityAndSelfCallGuard(t *testing.T) {
 		t.Fatalf("expected tmux:%%12, got %+v", tmuxSelf)
 	}
 }
+
+func TestMCPPendingApprovalGuardrailNotice(t *testing.T) {
+	mockHub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"message":{"id":"pend-1","to_node":"work-laptop","to_agent":"w1:p1","status":"pending_approval"}}`))
+	}))
+	defer mockHub.Close()
+
+	srv, err := NewServer(mockHub.URL, "studio-mac", "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, isErr := srv.callTool("topos_ask_agent", json.RawMessage(`{"to_node":"work-laptop","to_agent":"w1:p1","content":"check status"}`))
+	if isErr {
+		t.Fatalf("pending_approval should not be tool error, got: %s", out)
+	}
+	if !strings.Contains(out, "DO NOT bypass this gate") || !strings.Contains(out, "pend-1") {
+		t.Fatalf("expected explicit non-bypass guardrail notice, got: %s", out)
+	}
+}
