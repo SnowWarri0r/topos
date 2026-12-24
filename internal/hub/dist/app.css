@@ -776,6 +776,33 @@ input:focus, textarea:focus, select:focus {
   outline: none;
 }
 .art-path-input:focus { border-color: var(--blue); }
+.art-scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(96, 165, 250, 0.06);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.art-scope-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.art-src-pill {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  background: rgba(96, 165, 250, 0.14);
+  color: var(--blue);
+  margin-right: 4px;
+}
 .art-scroll {
   flex: 1;
   min-height: 0;

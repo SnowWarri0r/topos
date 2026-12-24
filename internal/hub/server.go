@@ -776,10 +776,6 @@ func (s *Server) handleAgentsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]string{"error": "POST required"})
-		return
-	}
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/agents/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) != 2 {
@@ -787,6 +783,14 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	node, action := parts[0], parts[1]
+	if action == "artifacts" {
+		s.handleAgentArtifacts(w, r, node)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]string{"error": "POST required"})
+		return
+	}
 	maxBytes := int64(1 << 20)
 	if action == "upload" {
 		maxBytes = 24 << 20

@@ -471,6 +471,30 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 		b, _ := json.Marshal(resp)
 		return b, nil
 
+	case "fs.agent_artifacts":
+		var req proto.AgentArtifactsReq
+		_ = json.Unmarshal(rawIn, &req)
+		now := time.Now().Unix()
+		baseDir := "/workspace/demo-artifacts/" + req.PaneID
+		entries := []proto.FileEntry{
+			{Name: "render-preview.svg", Path: baseDir + "/render-preview.svg", RelPath: "scratch/render-preview.svg", Size: int64(len(demoArtifactSVG)), ModTime: now - 45, Kind: "image", Mime: "image/svg+xml", Source: "scratch"},
+			{Name: "benchmark-report.md", Path: baseDir + "/benchmark-report.md", RelPath: "benchmark-report.md", Size: int64(len(demoArtifactMD)), ModTime: now - 180, Kind: "markdown", Mime: "text/markdown; charset=utf-8", Source: "brain"},
+			{Name: "interactive-card.html", Path: baseDir + "/interactive-card.html", RelPath: "interactive-card.html", Size: int64(len(demoArtifactHTML)), ModTime: now - 420, Kind: "html", Mime: "text/html; charset=utf-8", Source: "session"},
+		}
+		if req.Filter == "media" {
+			entries = entries[:1]
+		}
+		b, _ := json.Marshal(proto.AgentArtifactsResp{
+			Agent:        req.Agent,
+			SessionID:    req.SessionID,
+			SessionDir:   baseDir,
+			HomeDir:      "/workspace",
+			UploadsDir:   "/workspace/.topos/uploads",
+			DetectedDirs: []string{"/workspace/shader-lab"},
+			Entries:      entries,
+		})
+		return b, nil
+
 	case "fs.list":
 		var req proto.FileListReq
 		_ = json.Unmarshal(rawIn, &req)

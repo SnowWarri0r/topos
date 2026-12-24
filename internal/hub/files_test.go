@@ -127,4 +127,20 @@ func TestDemoFilesAndRangeStreaming(t *testing.T) {
 	if rec5.Code != http.StatusRequestedRangeNotSatisfiable {
 		t.Fatalf("out-of-range status=%d want 416", rec5.Code)
 	}
+
+	// 6. Session-isolated agent artifacts endpoint
+	req6 := httptest.NewRequest(http.MethodGet, "/api/agents/studio-mac/artifacts?pane=pane-101&filter=artifacts", nil)
+	req6.Header.Set("Authorization", "Bearer test-tok")
+	rec6 := httptest.NewRecorder()
+	h.ServeHTTP(rec6, req6)
+	if rec6.Code != http.StatusOK {
+		t.Fatalf("agent artifacts status=%d body=%s", rec6.Code, rec6.Body.String())
+	}
+	var artResp proto.AgentArtifactsResp
+	if err := json.Unmarshal(rec6.Body.Bytes(), &artResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(artResp.Entries) < 3 || artResp.SessionDir == "" {
+		t.Fatalf("unexpected agent artifacts response: %+v", artResp)
+	}
 }

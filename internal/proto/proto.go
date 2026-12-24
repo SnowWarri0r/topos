@@ -150,6 +150,26 @@ type FileEntry struct {
 	ModTime int64  `json:"mod_time"` // unix seconds
 	Kind    string `json:"kind"`     // dir | image | video | audio | pdf | markdown | html | text | other
 	Mime    string `json:"mime,omitempty"`
+	Source  string `json:"source,omitempty"` // brain | scratch | upload | session | terminal | workspace
+}
+
+type AgentArtifactsReq struct {
+	PaneID    string `json:"pane_id"`
+	Agent     string `json:"agent,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Filter    string `json:"filter,omitempty"` // artifacts | media | all
+	Limit     int    `json:"limit,omitempty"`
+}
+
+type AgentArtifactsResp struct {
+	Agent        string      `json:"agent,omitempty"`
+	SessionID    string      `json:"session_id,omitempty"`
+	SessionDir   string      `json:"session_dir,omitempty"`
+	HomeDir      string      `json:"home_dir,omitempty"`
+	UploadsDir   string      `json:"uploads_dir,omitempty"`
+	DetectedDirs []string    `json:"detected_dirs,omitempty"`
+	Entries      []FileEntry `json:"entries"`
 }
 
 type FileListReq struct {

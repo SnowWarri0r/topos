@@ -39,6 +39,56 @@ func (s *Server) handleNodeFiles(w http.ResponseWriter, r *http.Request, nodeNam
 	_, _ = w.Write(raw)
 }
 
+func (s *Server) handleAgentArtifacts(w http.ResponseWriter, r *http.Request, nodeName string) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+	pane := strings.TrimSpace(r.URL.Query().Get("pane"))
+	req := proto.AgentArtifactsReq{
+		PaneID:    pane,
+		Agent:     strings.TrimSpace(r.URL.Query().Get("agent")),
+		SessionID: strings.TrimSpace(r.URL.Query().Get("session_id")),
+		Cwd:       strings.TrimSpace(r.URL.Query().Get("cwd")),
+		Filter:    strings.TrimSpace(r.URL.Query().Get("filter")),
+	}
+	if lim, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && lim > 0 {
+		req.Limit = lim
+	}
+
+	// Hydrate authoritative agent/session_id/cwd from live Hub snapshot when available
+	if pane != "" {
+		s.mu.RLock()
+		if st, ok := s.nodes[nodeName]; ok {
+			for _, ag := range st.Agents {
+				if ag.PaneID == pane {
+					if ag.Agent != "" {
+						req.Agent = ag.Agent
+					}
+					if ag.SessionID != "" {
+						req.SessionID = ag.SessionID
+					}
+					if ag.Cwd != "" {
+						req.Cwd = ag.Cwd
+					}
+					break
+				}
+			}
+		}
+		s.mu.RUnlock()
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	raw, err := s.callStation(ctx, nodeName, "fs.agent_artifacts", req)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(raw)
+}
+
 func (s *Server) fetchFileChunk(ctx context.Context, nodeName string, req proto.FileReadReq) (proto.FileReadResp, error) {
 	raw, err := s.callStation(ctx, nodeName, "fs.read", req)
 	if err != nil {

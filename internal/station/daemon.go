@@ -311,6 +311,11 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			result, err = readNodeFileChunk(p)
 		}
+	case "fs.agent_artifacts":
+		var p proto.AgentArtifactsReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			result, err = d.collectAgentArtifacts(ctx, p)
+		}
 	case "memory.list_local":
 		var p struct {
 			Q string `json:"q"`
