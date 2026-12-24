@@ -166,3 +166,79 @@ func TestMCPToolsWithMockHub(t *testing.T) {
 		t.Fatalf("memory_delete failed: id=%q out=%s err=%v", lastDeletedID, delOut, isErr)
 	}
 }
+
+func TestMCPSelfIdentityAndSelfCallGuard(t *testing.T) {
+	t.Setenv("TOPOS_SELF_PANE", "")
+	t.Setenv("HERDR_PANE_ID", "wH:pA")
+	t.Setenv("HERDR_WORKSPACE_ID", "wH")
+	t.Setenv("HERDR_TAB_ID", "wH:tA")
+	t.Setenv("TMUX_PANE", "")
+
+	var lastFromAgent string
+	mockHub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/fleet":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"nodes": []proto.NodeStatusView{
+					{
+						Hello:  proto.StationHello{NodeName: "studio-mac", OS: "darwin", Arch: "arm64"},
+						Online: true,
+						Agents: []proto.AgentInfo{
+							{NodeName: "studio-mac", PaneID: "wH:pA", WorkspaceID: "wH", WorkspaceLabel: "agy", TabID: "wH:tA", Agent: "agy", Status: "working"},
+							{NodeName: "studio-mac", PaneID: "w1:p1", WorkspaceID: "w1", WorkspaceLabel: "backend", Agent: "claude", Status: "idle"},
+						},
+					},
+				},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/talk/send":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			lastFromAgent, _ = body["from_agent"].(string)
+			_, _ = w.Write([]byte(`{"message":{"id":"m1","status":"done"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mockHub.Close()
+
+	srv, err := NewServer(mockHub.URL, "studio-mac", "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.Self.PaneID != "wH:pA" || srv.Self.Backend != "herdr" {
+		t.Fatalf("unexpected Self identity: %+v", srv.Self)
+	}
+
+	// initialize includes self instructions
+	initResp := srv.handle(rpcReq{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "initialize"})
+	instr, _ := initResp.Result.(map[string]any)["instructions"].(string)
+	if !strings.Contains(instr, "studio-mac") || !strings.Contains(instr, "wH:pA") {
+		t.Fatalf("expected initialize instructions to contain self pane, got: %q", instr)
+	}
+
+	// topos_fleet_status includes enriched self and is_self: true
+	fleetOut, isErr := srv.callTool("topos_fleet_status", json.RawMessage(`{}`))
+	if isErr || !strings.Contains(fleetOut, `"is_self": true`) || !strings.Contains(fleetOut, `"workspace": "agy"`) {
+		t.Fatalf("expected self info & is_self in fleet output: %s", fleetOut)
+	}
+
+	// Refuses sending to own pane
+	errOut, isErr := srv.callTool("topos_ask_agent", json.RawMessage(`{"to_node":"studio-mac","to_agent":"wH:pA","content":"loop"}`))
+	if !isErr || !strings.Contains(errOut, "own pane") {
+		t.Fatalf("expected self-call rejection, got isErr=%v out=%q", isErr, errOut)
+	}
+
+	// Sending to another pane auto-populates from_agent with real pane_id
+	_, isErr = srv.callTool("topos_ask_agent", json.RawMessage(`{"to_node":"studio-mac","to_agent":"w1:p1","content":"hi"}`))
+	if isErr || lastFromAgent != "wH:pA" {
+		t.Fatalf("expected from_agent=wH:pA, got %q (isErr=%v)", lastFromAgent, isErr)
+	}
+
+	// Verify tmux fallback detection
+	t.Setenv("HERDR_PANE_ID", "")
+	t.Setenv("TMUX_PANE", "%12")
+	tmuxSelf := detectSelfIdentity("linux-box")
+	if tmuxSelf.PaneID != "tmux:%12" || tmuxSelf.Backend != "tmux" {
+		t.Fatalf("expected tmux:%%12, got %+v", tmuxSelf)
+	}
+}

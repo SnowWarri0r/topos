@@ -17,6 +17,17 @@ import (
 	"github.com/SnowWarri0r/topos/internal/proto"
 )
 
+// SelfIdentity identifies the local session/pane that launched `toposd mcp`.
+type SelfIdentity struct {
+	Node        string `json:"node"`
+	PaneID      string `json:"pane_id,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
+	TabID       string `json:"tab_id,omitempty"`
+	Agent       string `json:"agent,omitempty"`
+	Backend     string `json:"backend,omitempty"` // herdr | tmux
+}
+
 // Server implements a JSON-RPC 2.0 MCP server over stdio
 // so Claude Code, Codex, and Antigravity CLI (agy) can inspect Fleet hardware,
 // search/write/delete scoped memories, and collaborate across devices.
@@ -24,6 +35,7 @@ type Server struct {
 	HubHTTPURL string
 	NodeName   string
 	Token      string
+	Self       SelfIdentity
 	MemStore   *memory.Store
 	HTTP       *http.Client
 }
@@ -49,6 +61,35 @@ type rpcErr struct {
 
 var ansiStripRe = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
 
+func detectSelfIdentity(nodeName string) SelfIdentity {
+	id := SelfIdentity{Node: nodeName}
+	if override := strings.TrimSpace(os.Getenv("TOPOS_SELF_PANE")); override != "" {
+		id.PaneID = override
+		if strings.HasPrefix(override, "tmux:") {
+			id.Backend = "tmux"
+		} else {
+			id.Backend = "herdr"
+		}
+		return id
+	}
+	if pane := strings.TrimSpace(os.Getenv("HERDR_PANE_ID")); pane != "" {
+		id.PaneID = pane
+		id.WorkspaceID = strings.TrimSpace(os.Getenv("HERDR_WORKSPACE_ID"))
+		id.TabID = strings.TrimSpace(os.Getenv("HERDR_TAB_ID"))
+		id.Backend = "herdr"
+		return id
+	}
+	if tp := strings.TrimSpace(os.Getenv("TMUX_PANE")); tp != "" {
+		if !strings.HasPrefix(tp, "tmux:") {
+			tp = "tmux:" + tp
+		}
+		id.PaneID = tp
+		id.Backend = "tmux"
+		return id
+	}
+	return id
+}
+
 func NewServer(hubHTTPURL, nodeName, token, memRoot string) (*Server, error) {
 	ms, err := memory.NewStore(memRoot, nodeName)
 	if err != nil {
@@ -58,6 +99,7 @@ func NewServer(hubHTTPURL, nodeName, token, memRoot string) (*Server, error) {
 		HubHTTPURL: strings.TrimRight(hubHTTPURL, "/"),
 		NodeName:   nodeName,
 		Token:      token,
+		Self:       detectSelfIdentity(nodeName),
 		MemStore:   ms,
 		HTTP:       &http.Client{Timeout: 100 * time.Second},
 	}, nil
@@ -103,6 +145,13 @@ func negotiateProtocolVersion(rawParams json.RawMessage) string {
 func (s *Server) handle(req rpcReq) rpcResp {
 	switch req.Method {
 	case "initialize":
+		instructions := fmt.Sprintf("You are connected to Topos private mesh on node %q.", s.NodeName)
+		if s.Self.PaneID != "" {
+			instructions = fmt.Sprintf(
+				"You are connected to Topos private mesh on node %q, pane %q (%s). When using topos_ask_agent, your sender identity is automatically set to %s/%s so recipients can reply to you; never dispatch tasks to your own pane.",
+				s.NodeName, s.Self.PaneID, s.Self.Backend, s.NodeName, s.Self.PaneID,
+			)
+		}
 		return rpcResp{
 			JSONRPC: "2.0",
 			ID:      req.ID,
@@ -110,6 +159,7 @@ func (s *Server) handle(req rpcReq) rpcResp {
 				"protocolVersion": negotiateProtocolVersion(req.Params),
 				"capabilities":    map[string]any{"tools": map[string]any{}},
 				"serverInfo":      map[string]any{"name": "topos", "version": "0.2.0"},
+				"instructions":    instructions,
 			},
 		}
 	case "ping":
@@ -332,6 +382,7 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 			Agent     string `json:"agent"`
 			Status    string `json:"status"`
 			Cwd       string `json:"cwd,omitempty"`
+			IsSelf    bool   `json:"is_self,omitempty"`
 		}
 		type compactNode struct {
 			Node       string         `json:"node"`
@@ -345,9 +396,26 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 			ShellCount int            `json:"shell_count,omitempty"`
 			Agents     []compactAgent `json:"agents,omitempty"`
 		}
+		selfInfo := s.Self
 		filterNode := strings.ToLower(strings.TrimSpace(a.Node))
 		out := make([]compactNode, 0, len(fleet.Nodes))
 		for _, n := range fleet.Nodes {
+			isLocalNode := strings.EqualFold(n.Hello.NodeName, s.NodeName)
+			if isLocalNode && s.Self.PaneID != "" {
+				for _, ag := range n.Agents {
+					if ag.PaneID == s.Self.PaneID {
+						selfInfo.Workspace = ag.WorkspaceLabel
+						selfInfo.Agent = ag.Agent
+						if selfInfo.WorkspaceID == "" {
+							selfInfo.WorkspaceID = ag.WorkspaceID
+						}
+						if selfInfo.TabID == "" {
+							selfInfo.TabID = ag.TabID
+						}
+						break
+					}
+				}
+			}
 			if filterNode != "" && strings.ToLower(n.Hello.NodeName) != filterNode {
 				continue
 			}
@@ -372,7 +440,8 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 				}
 			}
 			for _, ag := range n.Agents {
-				if ag.Agent == "shell" && !a.IncludeShells {
+				isSelf := isLocalNode && s.Self.PaneID != "" && ag.PaneID == s.Self.PaneID
+				if ag.Agent == "shell" && !a.IncludeShells && !isSelf {
 					cn.ShellCount++
 					continue
 				}
@@ -383,11 +452,13 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 					Agent:     ag.Agent,
 					Status:    ag.Status,
 					Cwd:       ag.Cwd,
+					IsSelf:    isSelf,
 				})
 			}
 			out = append(out, cn)
 		}
 		b, _ := json.MarshalIndent(map[string]any{
+			"self":           selfInfo,
 			"nodes":          out,
 			"approval_nodes": fleet.ApprovalNodes,
 		}, "", "  ")
@@ -440,7 +511,14 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 			wait = *a.Wait
 		}
 		if a.FromAgent == "" {
-			a.FromAgent = "mcp"
+			if s.Self.PaneID != "" {
+				a.FromAgent = s.Self.PaneID
+			} else {
+				a.FromAgent = "mcp"
+			}
+		}
+		if s.Self.PaneID != "" && strings.EqualFold(strings.TrimSpace(a.ToNode), s.NodeName) && strings.TrimSpace(a.ToAgent) == s.Self.PaneID {
+			return fmt.Sprintf("refusing to send topos_ask_agent to your own pane (%s/%s)", s.NodeName, s.Self.PaneID), true
 		}
 		raw, err := s.hubRequest("POST", "/api/talk/send", map[string]any{
 			"room":       a.Room,

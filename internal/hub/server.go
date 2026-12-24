@@ -1013,9 +1013,17 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resolvedTarget, rerr := s.resolveAgentTarget(req.ToNode, req.ToAgent)
+	excludePane := ""
+	if strings.EqualFold(req.FromNode, req.ToNode) && req.FromAgent != "" && req.FromAgent != "mcp" && req.FromAgent != "ui" && req.FromAgent != "web" {
+		excludePane = req.FromAgent
+	}
+	resolvedTarget, rerr := s.resolveAgentTarget(req.ToNode, req.ToAgent, excludePane)
 	if rerr != nil {
 		writeJSON(w, 404, map[string]string{"error": rerr.Error()})
+		return
+	}
+	if excludePane != "" && resolvedTarget == excludePane {
+		writeJSON(w, 400, map[string]string{"error": fmt.Sprintf("refusing to send talk message to self (%s/%s)", req.ToNode, resolvedTarget)})
 		return
 	}
 	req.ToAgent = resolvedTarget
@@ -1066,10 +1074,15 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 
 // resolveAgentTarget resolves a pane_id, workspace label, agent type (e.g. "agy", "claude", "codex"),
 // or "auto" into a concrete pane_id on the target node.
-func (s *Server) resolveAgentTarget(nodeName, rawTarget string) (string, error) {
+// When excludePane is non-empty, fuzzy matches skip the caller's own pane.
+func (s *Server) resolveAgentTarget(nodeName, rawTarget string, excludePane ...string) (string, error) {
 	target := strings.TrimSpace(rawTarget)
 	if target == "" {
 		return "", fmt.Errorf("target agent is required")
+	}
+	skipSelf := ""
+	if len(excludePane) > 0 {
+		skipSelf = strings.TrimSpace(excludePane[0])
 	}
 	s.mu.RLock()
 	st, ok := s.nodes[nodeName]
@@ -1092,21 +1105,28 @@ func (s *Server) resolveAgentTarget(nodeName, rawTarget string) (string, error) 
 
 	lc := strings.ToLower(target)
 	pickBest := func(cands []proto.AgentInfo) string {
-		if len(cands) == 0 {
+		var filtered []proto.AgentInfo
+		for _, a := range cands {
+			if skipSelf != "" && a.PaneID == skipSelf {
+				continue
+			}
+			filtered = append(filtered, a)
+		}
+		if len(filtered) == 0 {
 			return ""
 		}
 		// Prefer non-shell AI agents (idle first, then active), falling back to shell tabs
-		for _, a := range cands {
+		for _, a := range filtered {
 			if a.Agent != "shell" && a.Status == "idle" {
 				return a.PaneID
 			}
 		}
-		for _, a := range cands {
+		for _, a := range filtered {
 			if a.Agent != "shell" {
 				return a.PaneID
 			}
 		}
-		return cands[0].PaneID
+		return filtered[0].PaneID
 	}
 
 	// 2. "auto" / "any" -> prefer an idle agent

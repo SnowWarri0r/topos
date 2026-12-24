@@ -251,4 +251,17 @@ func TestResolveAgentTargetFuzzyMatching(t *testing.T) {
 	if _, err := srv.resolveAgentTarget("gpu-rig", "nonexistent"); err == nil {
 		t.Fatal("expected error for nonexistent target")
 	}
+
+	// Self-exclusion: when pane-202 calls "auto" on gpu-rig, it must pick pane-201 instead of itself
+	if got, err := srv.resolveAgentTarget("gpu-rig", "auto", "pane-202"); err != nil || got != "pane-201" {
+		t.Fatalf("expected auto excluding pane-202 to pick pane-201, got=%q err=%v", got, err)
+	}
+
+	// Explicit self-call via /api/talk/send returns 400
+	h := srv.Routes()
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/api/talk/send", bytes.NewBufferString(`{"from_node":"gpu-rig","from_agent":"pane-201","to_node":"gpu-rig","to_agent":"pane-201","content":"self"}`)))
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for explicit self talk, got %d (%s)", rr.Code, rr.Body.String())
+	}
 }
