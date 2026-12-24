@@ -1383,7 +1383,6 @@ function renderModalTabBar() {
 
 async function openAgentModal(node, pane, opts = {}) {
   const ag = state.fleet.flatMap((n) => n.agents || []).find((a) => a.node_name === node && a.pane_id === pane);
-  const nodeObj = state.fleet.find((n) => n.hello.node_name === node);
   state.activeAgent = { node, pane };
   $("#m-agent-title").textContent = ag ? `${agentDisplayName(ag)} · ${ag.agent}` : `${node}/${pane}`;
   $("#m-agent-sub").textContent = `${node} · ${pane} · ${ag?.status || ""} · ${ag?.cwd || ""}`;
@@ -1392,9 +1391,8 @@ async function openAgentModal(node, pane, opts = {}) {
   syncVisualViewport();
   if (!opts.skipHistory) syncURL(false);
 
-  // On Windows, Herdr v0.9.5 does not yet support direct terminal attach, so start in fast 0.7s diffed ANSI stream
-  const isWin = nodeObj?.hello?.os === "windows";
-  setAgentMode(isWin ? "snap" : "pty", isWin ? t("winSnapNote") : "");
+  // Live PTY works across macOS, Linux, and Windows (via herdr terminal session control), with Snapshot fallback
+  setAgentMode("pty", "");
 }
 
 function closeAgentModal(opts = {}) {
