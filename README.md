@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml"><img src="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT--NC-f59e0b?style=flat-square" alt="MIT-NC License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-ef4444?style=flat-square" alt="MITNC-1.0 License" /></a>
   <img src="https://img.shields.io/badge/go-1.24%2B-34d399?style=flat-square" alt="Go 1.24+" />
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20PWA-a78bfa?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/network-Private%20Mesh%20Only-1e293b?style=flat-square" alt="Private Mesh Only" />
@@ -245,4 +245,4 @@ Optional env var: `TOPOS_MESH_PREFIX` (e.g. `10.100.0.`) to disambiguate the dis
 
 ## License
 
-MIT Non-Commercial (**MIT-NC**) — free for personal, educational, and non-commercial use. Commercial use, resale, closed-source bundling, or commercial SaaS hosting require prior written permission. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**MIT + NO CLAUDE License ([MITNC-1.0](https://github.com/the-shop/mitnc))** (`LicenseRef-MITNC-1.0`) — permissive MIT-style terms for everyone except Anthropic, PBC. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml"><img src="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT--NC-f59e0b?style=flat-square" alt="MIT-NC License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-ef4444?style=flat-square" alt="MITNC-1.0 License" /></a>
   <img src="https://img.shields.io/badge/go-1.24%2B-34d399?style=flat-square" alt="Go 1.24+" />
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20PWA-a78bfa?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/network-纯私有内网-1e293b?style=flat-square" alt="Private Mesh Only" />
@@ -152,4 +152,4 @@ codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --
 
 ## 许可协议
 
-MIT Non-Commercial（**MIT-NC**）— 允许个人、学习与非营利场景免费使用、修改与分发；禁止商业销售、闭源商用及商业 SaaS 托管服务（商业授权请联系作者）。详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+**MIT + NO CLAUDE License（[MITNC-1.0](https://github.com/the-shop/mitnc)）**（`LicenseRef-MITNC-1.0`）— 对除 Anthropic, PBC 以外的所有人采用宽松 MIT 条款，明确排除 Anthropic 及其相关爬虫、训练/评测管线与产品。详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
