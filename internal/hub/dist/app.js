@@ -254,6 +254,33 @@ const SVG_BAT_CHG = `<svg class="ico-xs" viewBox="0 0 24 24"><path d="M5 18H3a2 
 const t = (k) => (I18N[state.lang] || I18N.en)[k] || I18N.en[k] || k;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function showModal(el) {
+  if (!el) return;
+  clearTimeout(el._hideTimer);
+  el.classList.remove("hidden");
+  requestAnimationFrame(() => el.classList.add("open"));
+}
+function hideModal(el) {
+  if (!el) return;
+  el.classList.remove("open");
+  clearTimeout(el._hideTimer);
+  el._hideTimer = setTimeout(() => el.classList.add("hidden"), 260);
+}
+
+function formatTalkReply(raw, fallbackTarget) {
+  const s = String(raw || "").trim();
+  if (s.startsWith("{") && s.includes("cli:agent:prompt")) {
+    try {
+      const obj = JSON.parse(s);
+      const ag = obj?.result?.agent;
+      if (ag) {
+        return `Delivered to ${ag.pane_id || fallbackTarget} (${ag.agent || "agent"} · ${ag.agent_status || "ok"})`;
+      }
+    } catch {}
+  }
+  return s;
+}
 const isFormFocused = () => {
   const tag = document.activeElement?.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
@@ -326,7 +353,7 @@ async function api(path, opts = {}) {
     ...opts,
   });
   if (res.status === 401) {
-    $("#auth-modal").classList.remove("hidden");
+    showModal($("#auth-modal"));
     throw new Error("unauthorized");
   }
   const data = await res.json().catch(() => ({}));
@@ -728,7 +755,7 @@ function renderTalkFeedHTML() {
             </div>
           </div>
           <div>${esc(m.content)}</div>
-          ${m.reply ? `<div class="talk-reply">${esc(m.reply)}</div>` : ""}
+          ${m.reply ? `<div class="talk-reply">${esc(formatTalkReply(m.reply, m.to_agent))}</div>` : ""}
         </div>`;
       }).join("")}
   `;
@@ -850,7 +877,7 @@ function bindEvents() {
       sel.innerHTML = onlineNodes.map((n) => `<option value="${esc(n.hello.node_name)}">${esc(n.hello.node_name)} (${esc(n.hello.os)})</option>`).join("");
       if (state.agentFilterNode !== "all") sel.value = state.agentFilterNode;
     }
-    $("#new-agent-modal")?.classList.remove("hidden");
+    showModal($("#new-agent-modal"));
   };
 
   document.querySelectorAll("[data-open-agent]").forEach((card) => {
@@ -1386,7 +1413,7 @@ async function openAgentModal(node, pane, opts = {}) {
   state.activeAgent = { node, pane };
   $("#m-agent-title").textContent = ag ? `${agentDisplayName(ag)} · ${ag.agent}` : `${node}/${pane}`;
   $("#m-agent-sub").textContent = `${node} · ${pane} · ${ag?.status || ""} · ${ag?.cwd || ""}`;
-  $("#agent-modal").classList.remove("hidden");
+  showModal($("#agent-modal"));
   renderModalTabBar();
   syncVisualViewport();
   if (!opts.skipHistory) syncURL(false);
@@ -1403,7 +1430,7 @@ function closeAgentModal(opts = {}) {
   if (bar) { bar.classList.add("hidden"); bar.innerHTML = ""; }
   const up = $("#m-upload-status");
   if (up) { up.classList.add("hidden"); up.textContent = ""; }
-  $("#agent-modal").classList.add("hidden");
+  hideModal($("#agent-modal"));
   if (!opts.skipHistory) syncURL(true);
 }
 
@@ -1470,7 +1497,11 @@ async function uploadImageFiles(files) {
     }
 
     const inp = $("#m-prompt-input");
-    if (inp && uploadedCount > 0) inp.focus();
+    if (inp && uploadedCount > 0) {
+      autoGrowPrompt();
+      inp.focus();
+      keepCaretVisible(inp);
+    }
 
     const kb = Math.max(1, Math.round(totalBytes / 1024));
     if (uploadedCount > 1) {
@@ -1610,12 +1641,66 @@ document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
   };
 });
 
+const promptInputEl = $("#m-prompt-input");
+function autoGrowPrompt() {
+  if (!promptInputEl) return;
+  promptInputEl.style.height = "auto";
+  const nextH = Math.max(38, Math.min(126, promptInputEl.scrollHeight));
+  promptInputEl.style.height = `${nextH}px`;
+}
+
+function keepCaretVisible(el) {
+  if (!el) return;
+  const pos = el.selectionStart ?? el.value.length;
+  const before = el.value.slice(0, pos);
+  const lineIndex = (before.match(/\n/g) || []).length;
+  const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
+  const caretY = lineIndex * lh + 8;
+  if (caretY < el.scrollTop) {
+    el.scrollTop = Math.max(0, caretY - lh);
+  } else if (caretY + lh > el.scrollTop + el.clientHeight) {
+    el.scrollTop = caretY + lh - el.clientHeight + 8;
+  }
+  // Ensure xterm.js re-fits smoothly if textarea height changed while keyboard is open
+  if (state.activeAgent && state.agentMode === "pty" && state.fitAddon && state.xterm) {
+    requestAnimationFrame(() => {
+      try { state.fitAddon.fit(); } catch {}
+    });
+  }
+}
+
+if (promptInputEl) {
+  promptInputEl.addEventListener("input", () => {
+    autoGrowPrompt();
+    keepCaretVisible(promptInputEl);
+  });
+  promptInputEl.addEventListener("keyup", () => keepCaretVisible(promptInputEl));
+  promptInputEl.addEventListener("click", () => keepCaretVisible(promptInputEl));
+  promptInputEl.addEventListener("focus", () => {
+    autoGrowPrompt();
+    setTimeout(() => {
+      syncVisualViewport();
+      keepCaretVisible(promptInputEl);
+    }, 120);
+  });
+  promptInputEl.addEventListener("keydown", (e) => {
+    // On desktop pointer devices: Enter submits, Shift+Enter inserts newline.
+    // On touch/mobile devices: Enter inserts newline naturally; tap Send to submit.
+    const isDesktop = window.matchMedia && window.matchMedia("(pointer: fine)").matches;
+    if (isDesktop && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $("#m-prompt-form")?.requestSubmit();
+    }
+  });
+}
+
 $("#m-prompt-form").onsubmit = async (e) => {
   e.preventDefault();
   if (!state.activeAgent) return;
   const inp = $("#m-prompt-input");
   const text = inp.value;
   inp.value = "";
+  autoGrowPrompt();
   setUploadStatus("");
 
   // If the input box is empty (user typed directly inside xterm.js), tapping Send submits Enter!
@@ -1643,7 +1728,16 @@ $("#m-prompt-form").onsubmit = async (e) => {
 
   if (state.agentMode === "pty") {
     if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
-      state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
+      // Use Bracketed Paste for multi-line prompts so agents receive the entire block as one prompt
+      if (text.includes("\n")) {
+        const ws = state.termWS;
+        ws.send(JSON.stringify({ type: "in", data: `\x1b[200~${text}\x1b[201~` }));
+        setTimeout(() => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "in", data: "\r" }));
+        }, 45);
+      } else {
+        state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
+      }
       if (state.xterm) state.xterm.focus();
       return;
     }
@@ -1675,7 +1769,7 @@ $("#auth-form").onsubmit = async (e) => {
   e.preventDefault();
   try {
     await api("/api/auth/login", { method: "POST", body: JSON.stringify({ token: $("#auth-token").value }) });
-    $("#auth-modal").classList.add("hidden");
+    hideModal($("#auth-modal"));
     bootstrap();
   } catch {
     alert(t("invalidTok"));
@@ -1745,9 +1839,18 @@ function setActiveNavTab(tab) {
 
 function navigateTab(tab, opts = {}) {
   if (!VALID_TABS.has(tab)) tab = "fleet";
+  const changed = state.tab !== tab;
   state.tab = tab;
   setActiveNavTab(tab);
   if (!opts.skipHistory) syncURL(!!opts.replace);
+  if (changed) {
+    const mv = $("#main-view");
+    if (mv) {
+      mv.classList.remove("view-anim");
+      void mv.offsetWidth;
+      mv.classList.add("view-anim");
+    }
+  }
   if (tab === "memory") loadMemories();
   else if (tab === "talk") loadTalks();
   else render();
@@ -1832,7 +1935,7 @@ function connectSSE() {
   });
 }
 
-$("#new-ag-close").onclick = () => $("#new-agent-modal")?.classList.add("hidden");
+$("#new-ag-close").onclick = () => hideModal($("#new-agent-modal"));
 $("#new-ag-form").onsubmit = async (e) => {
   e.preventDefault();
   const node = $("#new-ag-node").value;
@@ -1850,7 +1953,7 @@ $("#new-ag-form").onsubmit = async (e) => {
     });
     $("#new-ag-label").value = "";
     $("#new-ag-cwd").value = "";
-    $("#new-agent-modal")?.classList.add("hidden");
+    hideModal($("#new-agent-modal"));
     await loadFleet();
     if (res.pane_id) {
       openAgentModal(node, res.pane_id);
