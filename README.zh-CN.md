@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml"><img src="https://github.com/SnowWarri0r/topos/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-60a5fa?style=flat-square" alt="MIT License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT--NC-f59e0b?style=flat-square" alt="MIT-NC License" /></a>
   <img src="https://img.shields.io/badge/go-1.24%2B-34d399?style=flat-square" alt="Go 1.24+" />
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20PWA-a78bfa?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/network-纯私有内网-1e293b?style=flat-square" alt="Private Mesh Only" />
@@ -150,6 +150,6 @@ codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --
 
 完整 CLI 参数说明请参阅英文版 [README.md](README.md#cli-reference)。
 
-## 开源协议
+## 许可协议
 
-MIT — 详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+MIT Non-Commercial（**MIT-NC**）— 允许个人、学习与非营利场景免费使用、修改与分发；禁止商业销售、闭源商用及商业 SaaS 托管服务（商业授权请联系作者）。详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
