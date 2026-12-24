@@ -339,3 +339,50 @@ func (b *Bridge) PrepareAttach(ctx context.Context, target string) (string, erro
 	_ = exec.CommandContext(tctx, b.binPath, "select-pane", "-t", pane).Run()
 	return session, nil
 }
+
+func (b *Bridge) CreateSession(ctx context.Context, req proto.AgentCreateReq) (proto.AgentCreateResp, error) {
+	if !b.Available() {
+		return proto.AgentCreateResp{}, fmt.Errorf("tmux not available on %s", b.nodeName)
+	}
+	args := []string{"new-session", "-d", "-P", "-F", "#{pane_id}\t#{session_name}"}
+	if lbl := strings.TrimSpace(req.Label); lbl != "" {
+		safe := strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+				return r
+			}
+			return '-'
+		}, lbl)
+		if safe != "" {
+			args = append(args, "-s", safe)
+		}
+	}
+	if cwd := strings.TrimSpace(req.Cwd); cwd != "" {
+		args = append(args, "-c", cwd)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(tctx, b.binPath, args...).CombinedOutput()
+	if err != nil {
+		return proto.AgentCreateResp{}, fmt.Errorf("tmux new-session failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	parts := strings.Split(strings.TrimSpace(string(out)), "\t")
+	paneID := strings.TrimSpace(parts[0])
+	sess := ""
+	if len(parts) > 1 {
+		sess = strings.TrimSpace(parts[1])
+	}
+	if paneID == "" {
+		return proto.AgentCreateResp{}, fmt.Errorf("tmux created session without pane_id")
+	}
+	fullTarget := TargetPrefix + paneID
+	switch strings.ToLower(strings.TrimSpace(req.Agent)) {
+	case "claude", "codex", "agy", "gemini", "opencode", "aider", "goose":
+		time.Sleep(250 * time.Millisecond)
+		_ = b.SendText(ctx, fullTarget, strings.ToLower(strings.TrimSpace(req.Agent)), true)
+	}
+	return proto.AgentCreateResp{
+		PaneID:      fullTarget,
+		WorkspaceID: "tmux:" + sess,
+		Backend:     "tmux",
+	}, nil
+}

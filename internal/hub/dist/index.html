@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <title>Topos · Mesh Control</title>
   <link rel="stylesheet" href="/vendor/xterm.css" />
-  <link rel="stylesheet" href="/app.css?v=17" />
+  <link rel="stylesheet" href="/app.css?v=19" />
 </head>
 <body>
   <div id="app">
@@ -103,6 +103,30 @@
     </div>
   </div>
 
+  <!-- New Session Modal -->
+  <div id="new-agent-modal" class="modal hidden">
+    <div class="auth-card" style="max-width:420px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h3 id="new-ag-title" style="margin:0">New Remote Session</h3>
+        <button type="button" class="btn btn-sm" id="new-ag-close">Close</button>
+      </div>
+      <form id="new-ag-form" style="display:flex;flex-direction:column;gap:8px">
+        <select id="new-ag-node" required></select>
+        <select id="new-ag-kind">
+          <option value="claude">Claude Code (claude)</option>
+          <option value="codex">Codex (codex)</option>
+          <option value="agy">Antigravity CLI (agy)</option>
+          <option value="gemini">Gemini CLI (gemini)</option>
+          <option value="opencode">OpenCode (opencode)</option>
+          <option value="shell">Plain Shell</option>
+        </select>
+        <input type="text" id="new-ag-label" placeholder="Workspace / Session label (optional)" />
+        <input type="text" id="new-ag-cwd" placeholder="Working directory (optional, e.g. ~/src/app)" />
+        <button type="submit" class="btn btn-primary" id="new-ag-submit" style="margin-top:4px">Create &amp; Open</button>
+      </form>
+    </div>
+  </div>
+
   <!-- Auth Modal -->
   <div id="auth-modal" class="modal hidden">
     <div class="auth-card">
@@ -117,6 +141,6 @@
 
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/addon-fit.js"></script>
-  <script src="/app.js?v=18" type="module"></script>
+  <script src="/app.js?v=20" type="module"></script>
 </body>
 </html>

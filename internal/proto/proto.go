@@ -141,6 +141,32 @@ type AgentUploadResp struct {
 	Size     int    `json:"size"`
 }
 
+type AgentCreateReq struct {
+	Label string `json:"label,omitempty"`
+	Cwd   string `json:"cwd,omitempty"`
+	Agent string `json:"agent,omitempty"` // claude | codex | agy | gemini | opencode | shell
+}
+
+type AgentCreateResp struct {
+	PaneID      string `json:"pane_id"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Backend     string `json:"backend"`
+}
+
+type ProcessInfo struct {
+	PID        int32   `json:"pid"`
+	Name       string  `json:"name"`
+	CPUPercent float64 `json:"cpu_percent,omitempty"`
+	MemMB      float64 `json:"mem_mb,omitempty"`
+	GPUMemMB   float64 `json:"gpu_mem_mb,omitempty"`
+}
+
+type TopProcsResp struct {
+	TopCPU []ProcessInfo `json:"top_cpu,omitempty"`
+	TopMem []ProcessInfo `json:"top_mem,omitempty"`
+	TopGPU []ProcessInfo `json:"top_gpu,omitempty"`
+}
+
 // Interactive PTY relay messages multiplexed over Hub <-> Station WS
 type TermOpen struct {
 	SessionID string `json:"session_id"`

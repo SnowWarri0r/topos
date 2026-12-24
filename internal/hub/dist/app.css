@@ -524,3 +524,58 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); }
   font-size: 12px;
   margin-bottom: 12px;
 }
+
+.range-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.range-bar .btn {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.range-bar .btn.active {
+  background: var(--blue);
+  color: #07101f;
+  border-color: var(--blue);
+}
+
+.procs-box {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #0c1018;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+}
+.procs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.procs-col-title {
+  font-weight: 700;
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.proc-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  border-bottom: 1px dashed rgba(255,255,255,0.05);
+}
+.proc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proc-val {
+  color: var(--blue);
+  flex-shrink: 0;
+}

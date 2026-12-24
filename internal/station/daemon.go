@@ -288,6 +288,19 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			result, err = saveUploadedImage(p)
 		}
+	case "agent.create":
+		var p proto.AgentCreateReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			if d.useHerdr {
+				result, err = d.herdr.CreateSession(ctx, p)
+			} else if d.useTmux {
+				result, err = d.tmux.CreateSession(ctx, p)
+			} else {
+				err = fmt.Errorf("no terminal backend (herdr/tmux) available on %s", d.cfg.NodeName)
+			}
+		}
+	case "node.top_procs":
+		result = metrics.CollectTopProcs(ctx, 5)
 	case "memory.list_local":
 		var p struct {
 			Q string `json:"q"`

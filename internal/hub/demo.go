@@ -417,6 +417,60 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 		})
 		return b, nil
 
+	case "agent.create":
+		var req proto.AgentCreateReq
+		_ = json.Unmarshal(rawIn, &req)
+		lbl := strings.TrimSpace(req.Label)
+		if lbl == "" {
+			lbl = "workspace"
+		}
+		agKind := strings.TrimSpace(req.Agent)
+		if agKind == "" {
+			agKind = "shell"
+		}
+		paneID := fmt.Sprintf("pane-%d", 400+len(s.demo.panes))
+		s.demo.panes[nodeName+":"+paneID] = fmt.Sprintf("\x1b[38;2;52;211;153m✓\x1b[0m Started demo %s session %q in %s\r\n\x1b[38;2;52;211;153m❯\x1b[0m ", agKind, lbl, req.Cwd)
+		s.mu.Lock()
+		if st, ok := s.nodes[nodeName]; ok {
+			st.Agents = append(st.Agents, proto.AgentInfo{
+				NodeName:       nodeName,
+				Agent:          agKind,
+				Status:         "idle",
+				PaneID:         paneID,
+				WorkspaceID:    "ws-" + paneID,
+				WorkspaceLabel: lbl,
+				WorkspaceNum:   len(st.Agents) + 1,
+				Cwd:            req.Cwd,
+				Title:          "New " + agKind + " session",
+			})
+		}
+		s.mu.Unlock()
+		s.broadcastSSE("fleet")
+		b, _ := json.Marshal(proto.AgentCreateResp{PaneID: paneID, WorkspaceID: "ws-" + paneID, Backend: "herdr"})
+		return b, nil
+
+	case "node.top_procs":
+		resp := proto.TopProcsResp{
+			TopCPU: []proto.ProcessInfo{
+				{PID: 4120, Name: "claude", CPUPercent: 18.4, MemMB: 842},
+				{PID: 2890, Name: "gopls", CPUPercent: 11.2, MemMB: 1240},
+				{PID: 1904, Name: "node", CPUPercent: 7.5, MemMB: 620},
+			},
+			TopMem: []proto.ProcessInfo{
+				{PID: 2890, Name: "gopls", CPUPercent: 11.2, MemMB: 1240},
+				{PID: 4120, Name: "claude", CPUPercent: 18.4, MemMB: 842},
+				{PID: 1904, Name: "node", CPUPercent: 7.5, MemMB: 620},
+			},
+		}
+		if nodeName == "gpu-rig" {
+			resp.TopGPU = []proto.ProcessInfo{
+				{PID: 8821, Name: "blender.exe", GPUMemMB: 11420},
+				{PID: 9104, Name: "python.exe", GPUMemMB: 2840},
+			}
+		}
+		b, _ := json.Marshal(resp)
+		return b, nil
+
 	case "memory.list_local":
 		var req struct {
 			Q string `json:"q"`

@@ -284,4 +284,26 @@ func TestResolveAgentTargetFuzzyMatching(t *testing.T) {
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for explicit self talk, got %d (%s)", rr.Code, rr.Body.String())
 	}
+
+	// Top processes endpoint in demo mode
+	prRR := httptest.NewRecorder()
+	h.ServeHTTP(prRR, httptest.NewRequest(http.MethodGet, "/api/nodes/gpu-rig/procs", nil))
+	if prRR.Code != http.StatusOK {
+		t.Fatalf("/api/nodes/gpu-rig/procs status=%d", prRR.Code)
+	}
+	var procs proto.TopProcsResp
+	if err := json.Unmarshal(prRR.Body.Bytes(), &procs); err != nil || len(procs.TopCPU) == 0 || len(procs.TopGPU) == 0 {
+		t.Fatalf("unexpected demo top procs: %+v err=%v", procs, err)
+	}
+
+	// Create session endpoint in demo mode
+	crRR := httptest.NewRecorder()
+	h.ServeHTTP(crRR, httptest.NewRequest(http.MethodPost, "/api/agents/studio-mac/create", bytes.NewBufferString(`{"label":"new-lab","agent":"claude","cwd":"~/src"}`)))
+	if crRR.Code != http.StatusOK {
+		t.Fatalf("/api/agents/studio-mac/create status=%d (%s)", crRR.Code, crRR.Body.String())
+	}
+	var created proto.AgentCreateResp
+	if err := json.Unmarshal(crRR.Body.Bytes(), &created); err != nil || created.PaneID == "" {
+		t.Fatalf("unexpected create resp: %+v err=%v", created, err)
+	}
 }

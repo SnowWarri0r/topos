@@ -28,3 +28,17 @@ func TestShouldSkipPartition(t *testing.T) {
 		t.Error("should keep real linux ext4 mount")
 	}
 }
+
+func TestParseNvidiaGPUProcs(t *testing.T) {
+	csv := "1234, /usr/bin/python3, 4096\n5678, C:\\Windows\\dwm.exe, [N/A]\n9999, /usr/bin/blender, 8192\n"
+	got := parseNvidiaComputeCSV(csv)
+	if len(got) != 2 || got[0].Name != "blender" || got[0].GPUMemMB != 8192 {
+		t.Fatalf("unexpected CSV GPU procs: %+v", got)
+	}
+
+	table := "|    0   N/A  N/A    12345      C+G   C:\\Program Files\\Blender\\blender.exe       11420MiB |\n|    0   N/A  N/A     6789      C     /usr/bin/python3                             2048MiB |\n"
+	got2 := parseNvidiaSMITable(table)
+	if len(got2) != 2 || got2[0].Name != "blender.exe" || got2[0].GPUMemMB != 11420 {
+		t.Fatalf("unexpected table GPU procs: %+v", got2)
+	}
+}

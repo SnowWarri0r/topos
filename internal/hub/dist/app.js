@@ -13,18 +13,34 @@ const I18N = {
     working: "working",
     blocked: "blocked",
     noNodes: "Waiting for stations... Start <code>toposd</code> on your devices.",
-    hideTrend: "Hide 6h",
-    showTrend: "6h Trend",
+    hideTrend: "Hide",
+    showTrend: "Trends",
+    procsBtn: "Procs",
+    hideProcs: "Hide Procs",
+    procsLoading: "Sampling top processes...",
     noHistory: "No history samples yet (recorded every 30s)",
     memory: "Memory",
     diskFree: "Disk Free",
     used: "used",
     netRate: "Network",
     pressure: "pressure:",
-    sparkLabel: "CPU (blue) · Memory (green) — Last 6 hours",
+    sparkLabel: "CPU (blue) · Memory (green)",
+    gpuSparkLabel: "GPU Util (amber) · GPU Temp °C (red)",
     offlineLastSeen: "Offline · last seen ",
     all: "All",
-    noAgents: "No active Herdr agent sessions match this filter.",
+    hideShell: "Hide Shell",
+    newSession: "+ New",
+    newAgTitle: "New Remote Session",
+    newAgLabelPh: "Workspace / Session label (optional)",
+    newAgCwdPh: "Working directory (optional, e.g. ~/src/app)",
+    newAgSubmit: "Create & Open",
+    creatingSession: "Creating...",
+    tabsSuffix: "tabs",
+    talkFilterAll: "All",
+    talkFilterPending: "Pending",
+    talkFilterFailed: "Failed",
+    openTerm: "Terminal",
+    noAgents: "No active agent sessions match this filter.",
     memNotice: "<strong>Isolation boundary:</strong> Topos <strong>never reads or uploads</strong> existing <code>~/.claude/projects/.../memory/</code> directories. Only notes explicitly written to <code>shared</code> or <code>project</code> sync via Hub; <code>local</code> stays strictly on-device in <code>~/mesh-memory/local/</code>.",
     scopeShared: "Shared (All Devices)",
     scopeProject: "Project (Whitelisted)",
@@ -74,7 +90,7 @@ const I18N = {
     authSub: "Enter the shared Hub access token",
     unlock: "Unlock",
     invalidTok: "Invalid token",
-    winSnapNote: "Windows station: ANSI snapshot + direct text mode",
+    winSnapNote: "Windows fast ANSI stream (0.7s)",
     xtermFail: "xterm unavailable, switched to ANSI snapshot",
     ptyClosed: "PTY detached, switched to snapshot",
     ptyErr: "PTY connection failed, switched to snapshot",
@@ -102,18 +118,34 @@ const I18N = {
     working: "运行中",
     blocked: "待确认",
     noNodes: "等待节点接入… 请在各台电脑启动 <code>toposd</code>。",
-    hideTrend: "收起趋势",
-    showTrend: "6h 曲线",
+    hideTrend: "收起",
+    showTrend: "趋势",
+    procsBtn: "进程",
+    hideProcs: "收起进程",
+    procsLoading: "正在采样 Top 进程...",
     noHistory: "暂无历史趋势点（每 30s 记录一次）",
     memory: "内存",
     diskFree: "磁盘余量",
     used: "已用",
     netRate: "实时网速",
     pressure: "压力:",
-    sparkLabel: "CPU (蓝) · 内存 (绿) 最近 6 小时",
+    sparkLabel: "CPU (蓝) · 内存 (绿)",
+    gpuSparkLabel: "GPU 利用率 (琥珀) · GPU 温度 °C (红)",
     offlineLastSeen: "节点离线 · 上次在线 ",
     all: "全部",
-    noAgents: "当前筛选下没有运行中的 Herdr Agent 会话。",
+    hideShell: "隐藏 Shell",
+    newSession: "+ 新建",
+    newAgTitle: "远程新建会话",
+    newAgLabelPh: "Workspace / 会话名称（可选）",
+    newAgCwdPh: "工作目录（可选，如 ~/src/app）",
+    newAgSubmit: "创建并切入",
+    creatingSession: "创建中...",
+    tabsSuffix: "个标签",
+    talkFilterAll: "全部",
+    talkFilterPending: "待审批",
+    talkFilterFailed: "失败",
+    openTerm: "切入终端",
+    noAgents: "当前筛选下没有运行中的 Agent 会话。",
     memNotice: "<strong>记忆安全边界：</strong>本系统<strong>绝不读取或上传</strong>各设备的 <code>~/.claude/projects/.../memory/</code>。只有你显式写入 <code>shared</code> / <code>project</code> 的笔记才会跨机同步；<code>local</code> 笔记严格留在单台设备 <code>~/mesh-memory/local/</code>。",
     scopeShared: "Shared（全设备共享）",
     scopeProject: "Project（按设备白名单）",
@@ -163,7 +195,7 @@ const I18N = {
     authSub: "请输入 Hub 启动时设置的 Token",
     unlock: "解锁",
     invalidTok: "口令错误",
-    winSnapNote: "Windows 节点：彩色快照 + 直发模式",
+    winSnapNote: "Windows 高频彩色流 (0.7s)",
     xtermFail: "xterm 加载失败，已切到彩色快照",
     ptyClosed: "PTY 已断开，切回快照",
     ptyErr: "PTY 连接失败，切回快照",
@@ -185,8 +217,13 @@ const state = {
   fleet: [],
   approvalNodes: [],
   history: {},
+  historyHours: {},
   expandedHistory: {},
+  procs: {},
+  expandedProcs: {},
   agentFilterNode: "all",
+  hideShell: localStorage.getItem("topos_hide_shell") !== "0",
+  talkFilter: "all",
   memScope: "shared",
   memLocalNode: "",
   memQuery: "",
@@ -238,6 +275,11 @@ function applyStaticLang() {
   $("#m-prompt-input").placeholder = t("promptPh");
   $("#m-prompt-send").textContent = t("send");
   if ($("#m-img-btn")) $("#m-img-btn").title = t("uploadBtnTitle");
+  if ($("#new-ag-title")) $("#new-ag-title").textContent = t("newAgTitle");
+  if ($("#new-ag-close")) $("#new-ag-close").textContent = t("close");
+  if ($("#new-ag-label")) $("#new-ag-label").placeholder = t("newAgLabelPh");
+  if ($("#new-ag-cwd")) $("#new-ag-cwd").placeholder = t("newAgCwdPh");
+  if ($("#new-ag-submit")) $("#new-ag-submit").textContent = t("newAgSubmit");
   $("#auth-title").textContent = t("authTitle");
   $("#auth-sub").textContent = t("authSub");
   $("#auth-btn").textContent = t("unlock");
@@ -384,7 +426,11 @@ function renderFleet() {
     const peers = m.easytier_peers || [];
     const name = n.hello.node_name;
     const hist = state.history[name];
+    const hours = state.historyHours[name] || 6;
     const exp = !!state.expandedHistory[name];
+    const expProcs = !!state.expandedProcs[name];
+    const procData = state.procs[name];
+    const hasGPUHist = Array.isArray(hist) && hist.some((p) => (p.gpu_util || 0) > 0 || (p.gpu_temp_c || 0) > 0);
 
     return `<div class="card">
       <div class="card-head">
@@ -396,7 +442,10 @@ function renderFleet() {
           </div>
           <div class="meta-line">${esc(n.hello.os)}/${esc(n.hello.arch)} · ${esc(n.hello.easytier_ip || "-")} · up ${fmtUptime(m.uptime_sec)}</div>
         </div>
-        <button class="btn btn-sm" data-hist="${esc(name)}">${exp ? t("hideTrend") : t("showTrend")}</button>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          ${n.online ? `<button class="btn btn-sm" data-procs="${esc(name)}">${expProcs ? t("hideProcs") : t("procsBtn")}</button>` : ""}
+          <button class="btn btn-sm" data-hist="${esc(name)}">${exp ? t("hideTrend") : t("showTrend")}</button>
+        </div>
       </div>
 
       ${n.online && n.metrics ? `
@@ -443,42 +492,117 @@ function renderFleet() {
         ${peers.map((p) => `<span class="pill">${esc(p.hostname)} ${p.lat_ms ? p.lat_ms + "ms" : p.cost}</span>`).join("")}
       </div>
 
+      ${expProcs ? `<div class="procs-box">
+        ${!procData ? `<div class="muted">${t("procsLoading")}</div>` : `
+          <div class="procs-grid">
+            <div>
+              <div class="procs-col-title">Top CPU</div>
+              ${(procData.top_cpu || []).map((p) => `<div class="proc-row"><span class="proc-name">${esc(p.name)}</span><span class="proc-val">${(p.cpu_percent || 0).toFixed(1)}%</span></div>`).join("") || `<div class="muted">-</div>`}
+            </div>
+            <div>
+              <div class="procs-col-title">Top RAM</div>
+              ${(procData.top_mem || []).map((p) => `<div class="proc-row"><span class="proc-name">${esc(p.name)}</span><span class="proc-val">${(p.mem_mb || 0) >= 1024 ? ((p.mem_mb / 1024).toFixed(1) + "G") : (Math.round(p.mem_mb || 0) + "M")}</span></div>`).join("") || `<div class="muted">-</div>`}
+            </div>
+            ${(procData.top_gpu && procData.top_gpu.length) ? `
+            <div>
+              <div class="procs-col-title">Top VRAM</div>
+              ${procData.top_gpu.map((p) => `<div class="proc-row"><span class="proc-name">${esc(p.name)}</span><span class="proc-val">${(p.gpu_mem_mb || 0) >= 1024 ? ((p.gpu_mem_mb / 1024).toFixed(1) + "G") : (Math.round(p.gpu_mem_mb || 0) + "M")}</span></div>`).join("")}
+            </div>` : ""}
+          </div>
+        `}
+      </div>` : ""}
+
       ${exp ? `<div class="spark-wrap">
-        <div class="meta-line" style="margin-bottom:4px">${t("sparkLabel")}</div>
+        <div class="range-bar">
+          ${[1, 6, 24, 168].map((h) => `<button class="btn ${hours === h ? "active" : ""}" data-hist-range="${esc(name)}|${h}">${h === 168 ? "7d" : h + "h"}</button>`).join("")}
+          <span class="meta-line" style="margin-left:auto">${t("sparkLabel")}</span>
+        </div>
         ${renderSparkline(hist, "cpu_percent", "#60a5fa", 100)}
         ${renderSparkline(hist, "mem_percent", "#34d399", 100)}
+        ${hasGPUHist ? `
+          <div class="meta-line" style="margin:6px 0 4px">${t("gpuSparkLabel")}</div>
+          ${renderSparkline(hist, "gpu_util", "#fbbf24", 100)}
+          ${renderSparkline(hist, "gpu_temp_c", "#f87171", 100)}
+        ` : ""}
       </div>` : ""}
       ` : `<div class="muted">${t("offlineLastSeen")}${new Date(n.last_seen).toLocaleString()}</div>`}
     </div>`;
   }).join("")}</div>`;
 }
 
-function renderAgents() {
-  const nodes = state.fleet.filter((n) => n.online && n.hello.has_herdr).map((n) => n.hello.node_name);
-  let agents = state.fleet.flatMap((n) => (n.online && n.agents ? n.agents : []));
-  if (state.agentFilterNode !== "all") {
-    agents = agents.filter((a) => a.node_name === state.agentFilterNode);
+function groupWorkspaces(agents) {
+  const rankStatus = (st) => (st === "blocked" ? 0 : st === "working" ? 1 : 2);
+  const byKey = new Map();
+  for (const a of agents) {
+    const key = a.workspace_id ? `${a.node_name}|${a.workspace_id}` : `${a.node_name}|${a.pane_id}`;
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(a);
   }
-  agents = sortAgents(agents);
+  const groups = [];
+  for (const list of byKey.values()) {
+    list.sort((x, y) => {
+      const xs = x.agent === "shell" ? 1 : 0;
+      const ys = y.agent === "shell" ? 1 : 0;
+      if (xs !== ys) return xs - ys;
+      const rx = rankStatus(x.status), ry = rankStatus(y.status);
+      if (rx !== ry) return rx - ry;
+      return String(x.pane_id).localeCompare(String(y.pane_id));
+    });
+    const primary = list[0];
+    let aggStatus = primary.status;
+    for (const item of list) {
+      if (rankStatus(item.status) < rankStatus(aggStatus)) aggStatus = item.status;
+    }
+    const nonShellCount = list.filter((x) => x.agent !== "shell").length;
+    groups.push({ primary, tabs: list, aggStatus, nonShellCount });
+  }
+  groups.sort((a, b) => {
+    const ra = rankStatus(a.aggStatus), rb = rankStatus(b.aggStatus);
+    if (ra !== rb) return ra - rb;
+    if (a.primary.node_name !== b.primary.node_name) return a.primary.node_name.localeCompare(b.primary.node_name);
+    if ((a.primary.workspace_num || 999) !== (b.primary.workspace_num || 999)) return (a.primary.workspace_num || 999) - (b.primary.workspace_num || 999);
+    return agentDisplayName(a.primary).localeCompare(agentDisplayName(b.primary));
+  });
+  return groups;
+}
+
+function renderAgents() {
+  const nodes = state.fleet.filter((n) => n.online && (n.hello.has_herdr || n.hello.has_tmux)).map((n) => n.hello.node_name);
+  let rawAgents = state.fleet.flatMap((n) => (n.online && n.agents ? n.agents : []));
+  const allGroups = groupWorkspaces(rawAgents);
+  let groups = state.agentFilterNode === "all"
+    ? allGroups
+    : allGroups.filter((g) => g.primary.node_name === state.agentFilterNode);
+  if (state.hideShell) {
+    const filtered = groups.filter((g) => g.nonShellCount > 0);
+    if (filtered.length > 0 || groups.some((g) => g.nonShellCount > 0)) {
+      groups = filtered;
+    }
+  }
 
   return `
     <div class="toolbar">
-      <button class="chip ${state.agentFilterNode === "all" ? "active" : ""}" data-af="all">${t("all")} (${state.fleet.flatMap((n) => n.agents || []).length})</button>
+      <button class="chip ${state.agentFilterNode === "all" ? "active" : ""}" data-af="all">${t("all")} (${allGroups.length})</button>
       ${nodes.map((nd) => `<button class="chip ${state.agentFilterNode === nd ? "active" : ""}" data-af="${esc(nd)}">${esc(nd)}</button>`).join("")}
+      <button class="chip ${state.hideShell ? "active" : ""}" id="toggle-hide-shell">${t("hideShell")}</button>
+      ${nodes.length ? `<button class="btn btn-sm btn-primary" id="open-new-agent" style="margin-left:auto">${t("newSession")}</button>` : ""}
     </div>
-    ${agents.length === 0 ? `<div class="card muted">${t("noAgents")}</div>` : `
+    ${groups.length === 0 ? `<div class="card muted">${t("noAgents")}</div>` : `
     <div class="grid">
-      ${agents.map((a) => {
-        const cls = a.status === "working" ? "pill-green" : a.status === "blocked" ? "pill-amber" : "";
+      ${groups.map((g) => {
+        const a = g.primary;
+        const cls = g.aggStatus === "working" ? "pill-green" : g.aggStatus === "blocked" ? "pill-amber" : "";
         const name = agentDisplayName(a);
         const sub = agentSubtitle(a);
+        const tabCount = g.tabs.length;
         return `<div class="card agent-card" data-open-agent="${esc(a.node_name)}|${esc(a.pane_id)}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-            <div style="display:flex;gap:6px;align-items:center">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <span class="pill pill-blue">${esc(a.node_name)}</span>
               <span class="pill pill-purple">${esc(a.agent)}</span>
+              ${tabCount > 1 ? `<span class="pill">${tabCount} ${t("tabsSuffix")}</span>` : ""}
             </div>
-            <span class="pill ${cls}">${esc(a.status)}</span>
+            <span class="pill ${cls}">${esc(g.aggStatus)}</span>
           </div>
           <div class="agent-title">${a.workspace_num ? `<span class="muted">#${a.workspace_num}</span> ` : ""}${esc(name)}</div>
           ${sub ? `<div class="muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub)}</div>` : ""}
@@ -565,6 +689,10 @@ function buildTalkOptionsHTML() {
 
 function renderTalkFeedHTML() {
   const pending = state.talks.filter((x) => x.status === "pending_approval");
+  let list = state.talks;
+  if (state.talkFilter === "pending") list = state.talks.filter((x) => x.status === "pending_approval");
+  else if (state.talkFilter === "failed") list = state.talks.filter((x) => x.status === "failed" || x.status === "denied");
+
   return `
     ${pending.length ? `
       <div class="card" style="border-color:rgba(251,191,36,0.5);margin-bottom:12px">
@@ -580,8 +708,13 @@ function renderTalkFeedHTML() {
           </div>
         `).join("")}
       </div>` : ""}
-    ${state.talks.length === 0 ? `<div class="card muted">${t("noTalks")}</div>` :
-      state.talks.map((m) => {
+    <div class="toolbar" style="margin-bottom:10px">
+      <button class="chip ${state.talkFilter === "all" ? "active" : ""}" data-tf="all">${t("talkFilterAll")} (${state.talks.length})</button>
+      <button class="chip ${state.talkFilter === "pending" ? "active" : ""}" data-tf="pending">${t("talkFilterPending")} (${pending.length})</button>
+      <button class="chip ${state.talkFilter === "failed" ? "active" : ""}" data-tf="failed">${t("talkFilterFailed")} (${state.talks.filter((x) => x.status === "failed" || x.status === "denied").length})</button>
+    </div>
+    ${list.length === 0 ? `<div class="card muted">${t("noTalks")}</div>` :
+      list.map((m) => {
         const sc = m.status === "done" ? "pill-green" : m.status === "pending_approval" ? "pill-amber" : m.status === "failed" || m.status === "denied" ? "pill-red" : "pill-blue";
         return `<div class="card talk-card">
           <div class="card-head">
@@ -589,7 +722,10 @@ function renderTalkFeedHTML() {
               <strong>${esc(m.from_node)}/${esc(m.from_agent)}</strong> → <strong>${esc(m.to_node)}/${esc(m.to_agent)}</strong>
               <div class="meta-line">room:${esc(m.room)} · hop ${m.hops}/${m.max_hops} · ${new Date(m.created_at).toLocaleString()}</div>
             </div>
-            <span class="pill ${sc}">${esc(m.status)}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+              <button class="btn btn-sm" data-open-agent="${esc(m.to_node)}|${esc(m.to_agent)}">${t("openTerm")}</button>
+              <span class="pill ${sc}">${esc(m.status)}</span>
+            </div>
           </div>
           <div>${esc(m.content)}</div>
           ${m.reply ? `<div class="talk-reply">${esc(m.reply)}</div>` : ""}
@@ -632,6 +768,22 @@ function bindTalkFeedActions() {
       await loadTalks();
     };
   });
+  document.querySelectorAll("[data-tf]").forEach((btn) => {
+    btn.onclick = () => {
+      state.talkFilter = btn.dataset.tf;
+      const feed = $("#talk-feed");
+      if (feed) {
+        feed.innerHTML = renderTalkFeedHTML();
+        bindTalkFeedActions();
+      }
+    };
+  });
+  document.querySelectorAll("#talk-feed [data-open-agent]").forEach((btn) => {
+    btn.onclick = () => {
+      const [node, pane] = btn.dataset.openAgent.split("|");
+      openAgentModal(node, pane);
+    };
+  });
 }
 
 function bindEvents() {
@@ -640,10 +792,38 @@ function bindEvents() {
       const name = btn.dataset.hist;
       state.expandedHistory[name] = !state.expandedHistory[name];
       if (state.expandedHistory[name]) {
-        const res = await api(`/api/nodes/${encodeURIComponent(name)}/history?hours=6`);
+        const h = state.historyHours[name] || 6;
+        const res = await api(`/api/nodes/${encodeURIComponent(name)}/history?hours=${h}`);
         state.history[name] = res.points || [];
       }
       render();
+    };
+  });
+
+  document.querySelectorAll("[data-hist-range]").forEach((btn) => {
+    btn.onclick = async () => {
+      const [name, hStr] = btn.dataset.histRange.split("|");
+      const h = Number(hStr) || 6;
+      state.historyHours[name] = h;
+      const res = await api(`/api/nodes/${encodeURIComponent(name)}/history?hours=${h}`);
+      state.history[name] = res.points || [];
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-procs]").forEach((btn) => {
+    btn.onclick = async () => {
+      const name = btn.dataset.procs;
+      state.expandedProcs[name] = !state.expandedProcs[name];
+      render();
+      if (state.expandedProcs[name]) {
+        try {
+          state.procs[name] = await api(`/api/nodes/${encodeURIComponent(name)}/procs`);
+        } catch {
+          state.procs[name] = { top_cpu: [], top_mem: [] };
+        }
+        render();
+      }
     };
   });
 
@@ -654,6 +834,24 @@ function bindEvents() {
       render();
     };
   });
+
+  const hideShellBtn = $("#toggle-hide-shell");
+  if (hideShellBtn) hideShellBtn.onclick = () => {
+    state.hideShell = !state.hideShell;
+    localStorage.setItem("topos_hide_shell", state.hideShell ? "1" : "0");
+    render();
+  };
+
+  const openNewBtn = $("#open-new-agent");
+  if (openNewBtn) openNewBtn.onclick = () => {
+    const sel = $("#new-ag-node");
+    const onlineNodes = state.fleet.filter((n) => n.online && (n.hello.has_herdr || n.hello.has_tmux));
+    if (sel) {
+      sel.innerHTML = onlineNodes.map((n) => `<option value="${esc(n.hello.node_name)}">${esc(n.hello.node_name)} (${esc(n.hello.os)})</option>`).join("");
+      if (state.agentFilterNode !== "all") sel.value = state.agentFilterNode;
+    }
+    $("#new-agent-modal")?.classList.remove("hidden");
+  };
 
   document.querySelectorAll("[data-open-agent]").forEach((card) => {
     card.onclick = () => {
@@ -1106,27 +1304,39 @@ async function startPTY(node, pane, isRetry = false) {
 function startSnapPoll(node, pane) {
   stopSnapPoll();
   state.snapFirstLoad = true;
+  let lastRaw = null;
+  let inFlight = false;
+  const nodeObj = state.fleet.find((n) => n.hello.node_name === node);
+  const pollMs = nodeObj?.hello?.os === "windows" ? 700 : 1800;
+
   const poll = async () => {
-    if (!state.activeAgent || state.agentMode !== "snap") return;
+    if (!state.activeAgent || state.agentMode !== "snap" || inFlight) return;
+    inFlight = true;
     try {
       const lines = state.snapSource === "visible" ? 120 : 400;
       const res = await api(`/api/agents/${encodeURIComponent(node)}/read`, {
         method: "POST",
         body: JSON.stringify({ target: pane, lines, source: state.snapSource, format: "ansi" }),
       });
-      const el = $("#m-term-out");
-      const atBottom = state.snapFirstLoad || (el.scrollHeight - el.scrollTop - el.clientHeight < 60);
-      const prevTop = el.scrollTop;
-      el.innerHTML = ansiToHtml(res.output || t("noOutput"));
-      if (atBottom) el.scrollTop = el.scrollHeight;
-      else el.scrollTop = prevTop;
+      const raw = res.output || t("noOutput");
+      if (raw !== lastRaw) {
+        lastRaw = raw;
+        const el = $("#m-term-out");
+        const atBottom = state.snapFirstLoad || (el.scrollHeight - el.scrollTop - el.clientHeight < 60);
+        const prevTop = el.scrollTop;
+        el.innerHTML = ansiToHtml(raw);
+        if (atBottom) el.scrollTop = el.scrollHeight;
+        else el.scrollTop = prevTop;
+      }
       state.snapFirstLoad = false;
     } catch (e) {
       $("#m-term-out").textContent = t("readErr") + e.message;
+    } finally {
+      inFlight = false;
     }
   };
   poll();
-  state.agentPollTimer = setInterval(poll, 2200);
+  state.agentPollTimer = setInterval(poll, pollMs);
 }
 
 function renderModalTabBar() {
@@ -1182,6 +1392,7 @@ async function openAgentModal(node, pane, opts = {}) {
   syncVisualViewport();
   if (!opts.skipHistory) syncURL(false);
 
+  // On Windows, Herdr v0.9.5 does not yet support direct terminal attach, so start in fast 0.7s diffed ANSI stream
   const isWin = nodeObj?.hello?.os === "windows";
   setAgentMode(isWin ? "snap" : "pty", isWin ? t("winSnapNote") : "");
 }
@@ -1623,7 +1834,40 @@ function connectSSE() {
   });
 }
 
+$("#new-ag-close").onclick = () => $("#new-agent-modal")?.classList.add("hidden");
+$("#new-ag-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const node = $("#new-ag-node").value;
+  if (!node) return;
+  const btn = $("#new-ag-submit");
+  if (btn) { btn.disabled = true; btn.textContent = t("creatingSession"); }
+  try {
+    const res = await api(`/api/agents/${encodeURIComponent(node)}/create`, {
+      method: "POST",
+      body: JSON.stringify({
+        agent: $("#new-ag-kind").value,
+        label: $("#new-ag-label").value.trim(),
+        cwd: $("#new-ag-cwd").value.trim(),
+      }),
+    });
+    $("#new-ag-label").value = "";
+    $("#new-ag-cwd").value = "";
+    $("#new-agent-modal")?.classList.add("hidden");
+    await loadFleet();
+    if (res.pane_id) {
+      openAgentModal(node, res.pane_id);
+    }
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t("newAgSubmit"); }
+  }
+};
+
 async function bootstrap() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
   const initial = parseURLRoute();
   state.tab = initial.tab;
   state.agentFilterNode = initial.filter;

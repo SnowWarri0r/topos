@@ -29,3 +29,14 @@ func TestExtractReplyAfterPrompt(t *testing.T) {
 		t.Fatalf("expected actual reply preserved, got: %q", got)
 	}
 }
+
+func TestFormatPromptAck(t *testing.T) {
+	raw := `{"id":"cli:agent:prompt","result":{"agent":{"agent":"claude","pane_id":"w4:p1","agent_status":"idle"}}}`
+	got := formatPromptAck(raw, "w4:p1")
+	if got != "Delivered to w4:p1 (claude · idle)" {
+		t.Fatalf("unexpected prompt ack: %q", got)
+	}
+	if plain := formatPromptAck("ok", "w1:p1"); plain != "ok" {
+		t.Fatalf("expected plain text passthrough, got %q", plain)
+	}
+}

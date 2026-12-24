@@ -66,13 +66,12 @@ go run ./cmd/topos --demo
 ## 核心特性
 
 - **Fleet 硬件监控与告警**
-  - 实时采集 CPU、负载、内存/Swap、磁盘余量、实时网速、EasyTier peer 延迟、macOS 电池与内存压力、Windows/Linux NVIDIA GPU（`nvidia-smi` 利用率 / 显存 / 温度 / 功耗）。
-  - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线，支持磁盘告急 / GPU 高温 / Agent 等待确认 / 跨机审批推送到 [ntfy](https://ntfy.sh/)。
+  - 实时采集 CPU、负载、内存/Swap、全盘余量（Windows/macOS/Linux 多分区自动识别与 TB 换算）、实时网速、EasyTier peer 延迟、macOS 电池与内存压力、Windows/Linux NVIDIA GPU（`nvidia-smi` 利用率 / 显存 / 温度 / 功耗）。
+  - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线（支持 `1h / 6h / 24h / 7d` 切换 + GPU 利用率/温度曲线）、按需查看 **Top 5 CPU / 内存 / 显存占用进程**，支持磁盘告急 / GPU 高温 / Agent 等待确认 / 跨机审批推送到 [ntfy](https://ntfy.sh/)。
 - **零侵入桥接 Herdr 与 `tmux` + 手机端实时切入终端**
-  - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），自动识别 `claude` / `codex` / `agy`（Antigravity CLI）/ `opencode` / `aider` / `gemini` 等编程 Agent 与普通 shell，完整保留 Workspace / Session 名称。
-  - **实时 PTY 切入（macOS / Linux）**：离线内嵌 `xterm.js`，经 WebSocket 直连 `herdr agent attach --takeover` 或 `tmux attach-session`，支持手机划屏 / 触控板翻历史、一键 `Esc` / `Ctrl+C` 打断、`Alt+M`（`agy`）、`Ctrl+↵`（Codex / Claude Code）、`⇧Tab`、`⇞/⇟` 快捷键，以及 **`🖼` 手机选图/桌面粘贴直传目标电脑**（自动存到远端 `~/.topos/uploads/` 并回填路径到输入框），关闭弹窗安全 detach 绝不影响后台 Agent。
-  - **真彩色 ANSI 快照模式（全平台，Windows 自动启用）**：默认 400 行 `History` 历史回溯，完整支持 16/256/24-bit RGB 颜色、手机快捷按键栏与 `send-text` 直发输入。
-  - **离线内嵌全套终端符号字体**：内置 `Symbols Nerd Font Mono` + `Noto Sans Symbols 1 & 2` 并在初始化前强制预加载，手机与桌面浏览器零方块乱码。
+  - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），同 Workspace 多 Tab 自动合并卡片并提供弹窗内 **Tab 切换栏**、**隐藏纯 Shell** 开关与**手机端 `+ 新建` 远程拉起会话**，自动识别 `claude` / `codex` / `agy`（Antigravity CLI）/ `opencode` / `aider` / `gemini` 等编程 Agent。
+  - **实时 PTY 切入 + 移动软键盘适配 + 多图直传**：离线内嵌 `xterm.js` 与 Nerd Font / Noto 符号字体（配合 Service Worker 离线缓存秒开），支持手机划屏翻历史、软键盘自动顶起终端、首屏 `Tab / Esc / Ctrl+C / Alt+M / Shift+Tab / Ctrl+Enter / End` 快捷键，以及一次性多选上传图片/剪贴板粘贴直传目标机器 `~/.topos/uploads/`。
+  - **真彩色高频 ANSI 流（全平台）**：默认 400 行 `History` 历史回溯与差分刷新，支持 16/256/24-bit RGB 颜色与直发文本输入。
 - **显式 Opt-In 三层记忆隔离与共享（FTS5 全文检索 + 冲突保护）**
   - **绝不扫描或上传**设备原有的 `~/.claude/projects/.../memory/`。
   - 内置 **SQLite FTS5**（BM25 相关性排序 + 中文子串混合召回）与**乐观锁 `revision` 冲突保护**（多机并发修改触发 `409` 并自动保留 `[conflict]` 副本，绝不静默丢数据）。

@@ -706,7 +706,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleNodeSub(w http.ResponseWriter, r *http.Request) {
-	// /api/nodes/{name}/history
+	// /api/nodes/{name}/history | /api/nodes/{name}/procs
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/nodes/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) == 2 && parts[1] == "history" {
@@ -717,6 +717,18 @@ func (s *Server) handleNodeSub(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, map[string]any{"node": parts[0], "points": pts})
+		return
+	}
+	if len(parts) == 2 && parts[1] == "procs" {
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		raw, err := s.callStation(ctx, parts[0], "node.top_procs", map[string]int{"limit": 5})
+		if err != nil {
+			writeJSON(w, 502, map[string]string{"error": err.Error()})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(raw)
 		return
 	}
 	writeJSON(w, 404, map[string]string{"error": "not found"})
@@ -805,6 +817,13 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		method, payload = "agent.upload_image", req
+	case "create":
+		var req proto.AgentCreateReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		method, payload = "agent.create", req
 	default:
 		writeJSON(w, 404, map[string]string{"error": "unknown action"})
 		return

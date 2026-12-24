@@ -379,11 +379,137 @@ func (b *Bridge) PromptAgent(ctx context.Context, target, text string, wait bool
 			return ExtractReplyAfterPrompt(snap, text), nil
 		}
 	}
-	res := strings.TrimSpace(string(out))
+	res := formatPromptAck(string(out), target)
 	if res == "" {
-		return "Delivered to agent", nil
+		return fmt.Sprintf("Delivered to %s", target), nil
 	}
 	return res, nil
+}
+
+// formatPromptAck turns raw herdr CLI JSON envelopes into a concise human-readable acknowledgement.
+func formatPromptAck(rawOut, target string) string {
+	trimmed := strings.TrimSpace(rawOut)
+	if trimmed == "" {
+		return ""
+	}
+	var env struct {
+		Result *struct {
+			Agent *struct {
+				Agent       string `json:"agent"`
+				PaneID      string `json:"pane_id"`
+				AgentStatus string `json:"agent_status"`
+			} `json:"agent"`
+		} `json:"result"`
+	}
+	if strings.HasPrefix(trimmed, "{") && json.Unmarshal([]byte(trimmed), &env) == nil && env.Result != nil && env.Result.Agent != nil {
+		a := env.Result.Agent
+		pane := a.PaneID
+		if pane == "" {
+			pane = target
+		}
+		if a.Agent != "" {
+			return fmt.Sprintf("Delivered to %s (%s · %s)", pane, a.Agent, a.AgentStatus)
+		}
+		return fmt.Sprintf("Delivered to %s", pane)
+	}
+	return trimmed
+}
+
+func (b *Bridge) CreateSession(ctx context.Context, req proto.AgentCreateReq) (proto.AgentCreateResp, error) {
+	if !b.Available() {
+		return proto.AgentCreateResp{}, fmt.Errorf("herdr not available on %s", b.nodeName)
+	}
+	args := []string{"workspace", "create", "--no-focus"}
+	if lbl := strings.TrimSpace(req.Label); lbl != "" {
+		args = append(args, "--label", lbl)
+	}
+	if cwd := strings.TrimSpace(req.Cwd); cwd != "" {
+		if strings.HasPrefix(cwd, "~/") {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				cwd = filepath.Join(home, cwd[2:])
+			}
+		}
+		args = append(args, "--cwd", cwd)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(tctx, b.binPath, args...).CombinedOutput()
+	if err != nil {
+		return proto.AgentCreateResp{}, fmt.Errorf("herdr workspace create failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+
+	var paneID, wsID string
+	var env struct {
+		Result struct {
+			WorkspaceID string `json:"workspace_id"`
+			PaneID      string `json:"pane_id"`
+			Workspace   *struct {
+				WorkspaceID  string `json:"workspace_id"`
+				ActivePaneID string `json:"active_pane_id"`
+			} `json:"workspace"`
+			Pane *struct {
+				PaneID      string `json:"pane_id"`
+				WorkspaceID string `json:"workspace_id"`
+			} `json:"pane"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(out, &env) == nil {
+		wsID = env.Result.WorkspaceID
+		paneID = env.Result.PaneID
+		if env.Result.Workspace != nil {
+			if wsID == "" {
+				wsID = env.Result.Workspace.WorkspaceID
+			}
+			if paneID == "" {
+				paneID = env.Result.Workspace.ActivePaneID
+			}
+		}
+		if env.Result.Pane != nil {
+			if paneID == "" {
+				paneID = env.Result.Pane.PaneID
+			}
+			if wsID == "" {
+				wsID = env.Result.Pane.WorkspaceID
+			}
+		}
+	}
+
+	// Fallback: refresh pane list to resolve newly created workspace's pane_id & terminal_id
+	if list, lerr := b.ListAgents(ctx); lerr == nil {
+		for _, a := range list {
+			if paneID == "" && wsID != "" && a.WorkspaceID == wsID {
+				paneID = a.PaneID
+				break
+			}
+		}
+		if paneID == "" && len(list) > 0 {
+			paneID = list[len(list)-1].PaneID
+			wsID = list[len(list)-1].WorkspaceID
+		}
+	}
+	if paneID == "" {
+		return proto.AgentCreateResp{}, fmt.Errorf("workspace created but could not determine pane_id")
+	}
+
+	agentCmd := sanitizeAgentCmd(req.Agent)
+	if agentCmd != "" {
+		time.Sleep(350 * time.Millisecond)
+		_ = b.SendText(ctx, paneID, agentCmd, true)
+	}
+	return proto.AgentCreateResp{
+		PaneID:      paneID,
+		WorkspaceID: wsID,
+		Backend:     "herdr",
+	}, nil
+}
+
+func sanitizeAgentCmd(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "claude", "codex", "agy", "gemini", "opencode", "aider", "goose":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
 }
 
 // ExtractReplyAfterPrompt trims pre-prompt scrollback from a terminal snapshot
