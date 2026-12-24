@@ -48,7 +48,7 @@ func runDaemon(args []string) {
 		Backend:    *backend,
 		MemoryRoot: *memRoot,
 		Interval:   time.Duration(*intervalSec) * time.Second,
-		Version:    "0.1.0",
+		Version:    "0.3.0",
 	})
 	if err != nil {
 		log.Fatalf("[toposd] init failed: %v", err)

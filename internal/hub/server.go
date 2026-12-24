@@ -58,25 +58,33 @@ type nodeState struct {
 	Conn      *stationConn
 }
 
+type hopChainState struct {
+	count  int
+	lastAt time.Time
+}
+
 type Server struct {
-	cfg           Config
-	db            *DB
-	alerter       *Alerter
-	approvalSet   map[string]bool
-	trustedNets   []*net.IPNet
-	mu            sync.RWMutex
-	nodes         map[string]*nodeState
-	pendingRPCMu  sync.Mutex
-	pendingRPC    map[string]chan proto.WSMessage
-	termMu        sync.Mutex
-	termSinks     map[string]chan proto.WSMessage
-	watchMu       sync.Mutex
-	watches       map[string]*watchRuntime
-	watchSettle   time.Duration
-	sseMu         sync.Mutex
-	sseClients    map[chan string]struct{}
-	upgrader      websocket.Upgrader
-	demo          *demoEngine
+	cfg            Config
+	db             *DB
+	alerter        *Alerter
+	approvalSet    map[string]bool
+	trustedNets    []*net.IPNet
+	mu             sync.RWMutex
+	nodes          map[string]*nodeState
+	pendingRPCMu   sync.Mutex
+	pendingRPC     map[string]chan proto.WSMessage
+	termMu         sync.Mutex
+	termSinks      map[string]chan proto.WSMessage
+	watchMu        sync.Mutex
+	watches        map[string]*watchRuntime
+	watchSettle    time.Duration
+	hopMu          sync.Mutex
+	hopChains      map[string]hopChainState
+	hopResetWindow time.Duration
+	sseMu          sync.Mutex
+	sseClients     map[chan string]struct{}
+	upgrader       websocket.Upgrader
+	demo           *demoEngine
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -108,11 +116,13 @@ func NewServer(cfg Config) (*Server, error) {
 		approvalSet: appSet,
 		trustedNets: trusted,
 		nodes:       make(map[string]*nodeState),
-		pendingRPC:  make(map[string]chan proto.WSMessage),
-		termSinks:   make(map[string]chan proto.WSMessage),
-		watches:     make(map[string]*watchRuntime),
-		watchSettle: defaultWatchSettle,
-		sseClients:  make(map[chan string]struct{}),
+		pendingRPC:     make(map[string]chan proto.WSMessage),
+		termSinks:      make(map[string]chan proto.WSMessage),
+		watches:        make(map[string]*watchRuntime),
+		watchSettle:    defaultWatchSettle,
+		hopChains:      make(map[string]hopChainState),
+		hopResetWindow: 90 * time.Second,
+		sseClients:     make(map[chan string]struct{}),
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool { return true },
 		},
@@ -1049,14 +1059,7 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		req.FromAgent = "ui"
 	}
 	if req.MaxHops <= 0 {
-		req.MaxHops = 6
-	}
-	if req.Hops <= 0 {
-		req.Hops = 1
-	}
-	if req.Hops > req.MaxHops {
-		writeJSON(w, 429, map[string]string{"error": fmt.Sprintf("max_hops (%d) exceeded — circuit breaker tripped", req.MaxHops)})
-		return
+		req.MaxHops = 8
 	}
 
 	excludePane := ""
@@ -1075,6 +1078,11 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 	req.ToAgent = resolvedTarget
 
 	now := time.Now().UTC()
+	effectiveHops, allowed := s.evaluateTalkHop(req.FromNode, req.FromAgent, req.ToNode, req.ToAgent, req.MaxHops, now)
+	if !allowed {
+		writeJSON(w, 429, map[string]string{"error": fmt.Sprintf("max_hops (%d within %s) exceeded — rapid loop circuit breaker tripped", req.MaxHops, s.hopResetWindow)})
+		return
+	}
 	msg := proto.TalkMessage{
 		ID:        randID(),
 		Room:      req.Room,
@@ -1084,7 +1092,7 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		ToAgent:   req.ToAgent,
 		Content:   req.Content,
 		Status:    "running",
-		Hops:      req.Hops,
+		Hops:      effectiveHops,
 		MaxHops:   req.MaxHops,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -1117,6 +1125,46 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 	msgCopy := msg
 	go s.executeTalk(context.Background(), &msgCopy, false)
 	writeJSON(w, 202, map[string]any{"message": msg})
+}
+
+// evaluateTalkHop computes authoritative server-side hop counts for rapid A<->B ping-pong chains.
+// Chains reset automatically once adjacent messages are spaced farther apart than hopResetWindow (default 90s)
+// or whenever a human dispatches a message from the Web UI (from_node == "user").
+func (s *Server) evaluateTalkHop(fromNode, fromAgent, toNode, toAgent string, maxHops int, now time.Time) (int, bool) {
+	window := s.hopResetWindow
+	if window <= 0 {
+		window = 90 * time.Second
+	}
+	a := strings.ToLower(strings.TrimSpace(fromNode) + "/" + strings.TrimSpace(fromAgent))
+	b := strings.ToLower(strings.TrimSpace(toNode) + "/" + strings.TrimSpace(toAgent))
+
+	s.hopMu.Lock()
+	defer s.hopMu.Unlock()
+
+	if strings.EqualFold(strings.TrimSpace(fromNode), "user") {
+		// Human intervention resets any active chains involving the target agent
+		for k := range s.hopChains {
+			if strings.Contains(k, b) {
+				delete(s.hopChains, k)
+			}
+		}
+		return 1, true
+	}
+
+	pairKey := a + "<->" + b
+	if b < a {
+		pairKey = b + "<->" + a
+	}
+	prev := s.hopChains[pairKey]
+	next := 1
+	if !prev.lastAt.IsZero() && now.Sub(prev.lastAt) <= window {
+		next = prev.count + 1
+	}
+	if next > maxHops {
+		return next, false
+	}
+	s.hopChains[pairKey] = hopChainState{count: next, lastAt: now}
+	return next, true
 }
 
 // resolveAgentTarget resolves a pane_id, workspace label, agent type (e.g. "agy", "claude", "codex"),

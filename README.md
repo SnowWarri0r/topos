@@ -46,21 +46,26 @@ go run ./cmd/topos --demo
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>Live PTY Terminal &amp; Mobile Quick Keys</strong><br/>
-      <sub>Offline <code>xterm.js</code> + bundled Nerd Font &amp; Noto Symbols — zero tofu boxes.</sub><br/><br/>
+      <strong>Live PTY Terminal, Watch Bell &amp; Quick Keys</strong><br/>
+      <sub>Offline <code>xterm.js</code> across macOS, Linux &amp; Windows + bundled Nerd Font &amp; Noto Symbols.</sub><br/><br/>
       <img src="docs/screenshots/live-terminal.png" alt="Topos Live PTY Terminal" />
     </td>
+    <td width="50%" valign="top">
+      <strong>Session-Isolated Artifacts Preview</strong><br/>
+      <sub>Per-session images, HTTP <code>206</code> streaming video, Markdown &amp; sandboxed HTML lightbox.</sub><br/><br/>
+      <img src="docs/screenshots/artifacts-preview.png" alt="Topos Session-Isolated Artifacts Preview" />
+    </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top">
       <strong>Guarded Cross-Device Talk &amp; Approval Gate</strong><br/>
       <sub>Protected nodes pause incoming cross-machine calls for manual mobile approval.</sub><br/><br/>
       <img src="docs/screenshots/agent-talk.png" alt="Topos Agent Talk & Approval Gate" />
     </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <strong>Opt-In 3-Scope Memory &amp; Project Device Whitelist</strong><br/>
+    <td width="50%" valign="top">
+      <strong>Opt-In 3-Scope Memory &amp; Project Whitelist</strong><br/>
       <sub>Share project notes strictly between whitelisted devices while isolating work machines.</sub><br/><br/>
-      <img src="docs/screenshots/scoped-memory.png" alt="Topos Scoped Memory & Project ACL" width="820" />
+      <img src="docs/screenshots/scoped-memory.png" alt="Topos Scoped Memory & Project ACL" />
     </td>
   </tr>
 </table>
@@ -72,7 +77,9 @@ go run ./cmd/topos --demo
 | **Private-Mesh First** | Binds strictly to your private mesh IP (e.g. `10.100.0.1:9400`). No public ports, no third-party relay or cloud accounts. |
 | **Live Hardware Telemetry** | Streams CPU, load, RAM/Swap, disk free space, network Rx/Tx, EasyTier peer latency, macOS battery/pressure, and NVIDIA GPU (`nvidia-smi` util, VRAM, temp, power) with 7-day SQLite history & `ntfy` alerts. |
 | **Zero-Intrusion Herdr &amp; `tmux` Bridge** | Auto-detects [Herdr](https://herdr.dev/) and/or **`tmux`** (`--backend auto\|herdr\|tmux\|none`). Aggregates `claude`, `codex`, `agy` (Antigravity CLI), `opencode`, `aider`, `gemini`, and shell panes with exact session/workspace labels. |
-| **Interactive Mobile & Web PTY** | Built-in offline `xterm.js` attached directly to live Herdr or `tmux` panes over WebSocket, plus 24-bit ANSI scrollback snapshot mode, touch/trackpad scrollback, and mobile quick keys (`⇞/⇟ / Enter / Arrows / Tab / Esc / Ctrl+C`). |
+| **Interactive Mobile & Web PTY** | Built-in offline `xterm.js` attached directly to live Herdr or `tmux` panes across **macOS, Linux, and Windows**, with auto-growing multi-line input, touch/trackpad scrollback, and mobile quick keys. |
+| **Session-Isolated Artifacts Preview** | Inspect images, HTTP `206` Range-streamed videos/audio, rendered Markdown, sandboxed HTML, and PDFs directly on mobile — isolated per session for `agy`, `claude`, and `codex` even when launched from the same directory. |
+| **Smart Agent Watch Alerts** | Toggle the bell on any session to receive debounced completion or approval-needed push notifications (`ntfy` with clickable deep links & `Terminal`/`Artifacts` actions + in-app floating toasts). |
 | **Strict Opt-In 3-Scope Memory** | Never touches `~/.claude/projects/.../memory/`. Separates `local/` (device-only), `projects/<name>/` (per-device whitelist ACL), and `shared/` (explicit global). |
 | **Guarded Agent-to-Agent MCP** | Built-in `toposd mcp` stdio server lets agents inspect fleet load, share scoped memory, and dispatch tasks across machines — protected by a `max_hops` circuit breaker and mobile approval gate for sensitive devices. |
 
@@ -95,14 +102,14 @@ flowchart TB
 
   subgraph Stations["Stations (toposd · Outbound WebSocket)"]
     Mac["macOS Station\nMetrics · Battery · Herdr PTY · MCP"]
-    Win["Windows Station\nMetrics · NVIDIA GPU · Herdr · MCP"]
+    Win["Windows Station\nMetrics · NVIDIA GPU · Herdr PTY · MCP"]
     Linux["Linux / VPS Station\nMetrics · Herdr PTY · MCP"]
   end
 
   Phone -->|"HTTP / WS / SSE"| API
   Desk -->|"HTTP / WS / SSE"| API
   Mac -->|"WS + PTY Relay"| API
-  Win -->|"WS + RPC"| API
+  Win -->|"WS + PTY Relay"| API
   Linux -->|"WS + PTY Relay"| API
 ```
 
@@ -112,11 +119,13 @@ flowchart TB
 - Real-time cards for every device with online status, OS/arch, mesh IP, uptime, CPU, RAM, multi-drive disk free space (all fixed drives on Windows/macOS/Linux with TB formatting), live network throughput, NVIDIA GPU stats, macOS battery/memory pressure, and EasyTier peer latencies.
 - Expandable **`1h / 6h / 24h / 7d` inline SVG trend sparklines** (CPU, Memory, GPU Util & GPU Temp) backed by pure-Go SQLite (`modernc.org/sqlite`), plus on-demand **Top 5 CPU / RAM / VRAM process inspection**.
 - Automatic edge-triggered **[ntfy](https://ntfy.sh/)** push alerts (with cooldown) when disk drops below threshold, GPU overheats, an agent enters `blocked` waiting for input, or a protected device receives a cross-machine agent call.
+- **Per-Session Watch Alerts**: Tap the bell icon on any agent card or terminal header to arm completion (`working → idle`, with a 6s anti-flap debounce) and `blocked` notifications — automatically enriched with the last few lines of terminal output, clickable `ntfy` deep links (`Terminal` & `Artifacts` action buttons), and floating in-app SSE toasts.
 
-### 2. Multi-Machine Agent Terminals (`Herdr` + `tmux` · `Live PTY` + `ANSI Snapshot`)
+### 2. Multi-Machine Agent Terminals (`Herdr` + `tmux` · `Live PTY` + `Artifacts Preview`)
 - **Works with Herdr, `tmux`, or both simultaneously** (`--backend auto`): automatically merges `herdr` panes/tabs and `tmux` sessions/windows, collapses multi-tab workspaces into clean cards with an in-modal **Tab Switcher**, includes a **Hide Shell** toggle and remote **`+ New` session launcher**, and auto-classifies `claude`, `codex`, `agy` (Antigravity CLI), `opencode`, `aider`, `gemini`, `goose`, and shell panes.
-- **Live PTY Mode** (macOS / Linux + pure-Go Windows ConPTY): Connects `xterm.js` over WebSocket directly to `herdr terminal attach --takeover` or `tmux attach-session` with automatic mobile background/photo-picker reconnect. Closing the modal cleanly detaches without touching the underlying agent.
-- **Mobile & Trackpad Scrollback + Agent Shortcuts + Multi-Image Upload**: Translates vertical phone swipes and high-resolution trackpad scrolling into SGR mouse-wheel sequences, resizes cleanly above mobile soft keyboards (`visualViewport`), adds one-tap `Tab`, `Esc`, `Ctrl+C`, `Alt+M` (`agy`), `Shift+Tab`, `Ctrl+Enter` (`codex` / `claude`), and `End`/`Up`/`Dn` keys, plus multi-photo upload / clipboard paste that saves images directly to `~/.topos/uploads/` on the target machine.
+- **Native Live PTY on All 3 OSes** (macOS / Linux via `herdr terminal attach --takeover` or `tmux attach-session`; Windows via native `herdr terminal session control` NDJSON bridge): connects offline `xterm.js` over WebSocket with automatic mobile background/photo-picker reconnect and smooth iOS spring sheet transitions. Closing the modal cleanly detaches without touching the underlying agent.
+- **Session-Isolated Artifacts Preview**: Switch to **Artifacts** right inside any terminal (keeping Live PTY connected in the background) or click **Files** on any Fleet node. Automatically isolates each session's outputs by agent (`agy` `brain/<session_id>/` + `scratch/` + uploads, `claude` & `codex` tail-scanned session logs, plus terminal scrollback fallback and detected project folder chips). Includes a full-screen QuickLook lightbox with tap-to-zoom images, **HTTP `206 Partial Content` streaming video/audio seeking**, Markdown rendering, sandboxed HTML preview (`CSP sandbox`), PDF viewing, and one-tap path copy/download.
+- **Mobile & Trackpad Scrollback + Multi-Line Input + Multi-Image Upload**: Translates vertical phone swipes and trackpad scrolling into SGR mouse-wheel sequences, resizes cleanly above mobile soft keyboards (`visualViewport`), features an auto-growing multi-line textarea with caret tracking and bracketed paste, one-tap `Tab`, `Esc`, `Ctrl+C`, `Alt+M` (`agy`), `Shift+Tab`, `Ctrl+Enter` (`codex` / `claude`), and `End`/`Up`/`Dn` keys, plus multi-photo upload / clipboard paste directly to `~/.topos/uploads/`.
 - **Fast Diffed ANSI Snapshot Mode & Offline PWA Cache**: Full 16/256/24-bit RGB ANSI renderer defaulting to 400-line `History` scrollback, bundled offline Nerd Font + Noto Symbols (zero tofu boxes), and a Cache-First Service Worker (`/sw.js`) for instant mobile cold starts.
 
 ### 3. Opt-In 3-Scope Memory Isolation (FTS5 + Conflict Guard)
@@ -137,7 +146,7 @@ Expose 7 MCP tools (with `readOnlyHint` annotations for low-friction auto-approv
 - `topos_memory_search` / `topos_memory_write` / `topos_memory_delete` — query (FTS5 + `project` filter), write (optimistic-locking `base_revision`), and clean up scoped memories while honoring Project ACLs
 
 Built-in safety valves:
-- **Max-Hops Circuit Breaker** (`max_hops=6`): prevents runaway agent-to-agent reply loops (`HTTP 429`).
+- **Server-Side Loop Circuit Breaker** (`max_hops=8` within a 90s continuous window): automatically counts rapid A↔B ping-pong chains server-side (`HTTP 429`) and resets after natural pauses or human intervention.
 - **Protected-Node Approval Gate** (`--approval-nodes work-laptop`): calls from another agent targeting a protected machine pause in `pending_approval` and push an alert to your phone until you tap **Approve** or **Deny**.
 
 ---
@@ -223,8 +232,9 @@ codex mcp add topos -- /usr/local/bin/toposd mcp --hub http://10.100.0.1:9400 --
 | `--token` | `$TOPOS_TOKEN` | Shared auth token for stations & non-trusted UI clients |
 | `--ui-trust-cidrs` | *(empty)* | Comma-separated CIDRs allowed passwordless Web UI access |
 | `--approval-nodes` | *(empty)* | Comma-separated protected nodes requiring approval for agent talk |
-| `--ntfy-url` | `$TOPOS_NTFY_URL` | Optional ntfy webhook URL for hardware & approval alerts |
+| `--ntfy-url` | `$TOPOS_NTFY_URL` | Optional ntfy webhook URL for hardware, watch & approval alerts |
 | `--ntfy-token` | `$TOPOS_NTFY_TOKEN` | Optional ntfy Bearer token |
+| `--ui-url` | `http://<listen>` | Base Web UI URL used for clickable ntfy notification deep links |
 | `--min-disk-gb` | `15` | Low disk alert threshold (GB) |
 | `--max-gpu-temp` | `85` | High GPU temperature alert threshold (°C) |
 | `--demo` | `false` | Launch standalone demo mode (3 simulated nodes, 6h history, interactive PTY & approval gate) |

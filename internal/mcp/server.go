@@ -158,7 +158,7 @@ func (s *Server) handle(req rpcReq) rpcResp {
 			Result: map[string]any{
 				"protocolVersion": negotiateProtocolVersion(req.Params),
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "topos", "version": "0.2.0"},
+				"serverInfo":      map[string]any{"name": "topos", "version": "0.3.0"},
 				"instructions":    instructions,
 			},
 		}
@@ -252,7 +252,7 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "topos_ask_agent",
-			"description": "Send a message or task to an agent on another device via Topos Hub. Protected devices (e.g. work-laptop) pause in pending_approval for mobile confirmation.",
+			"description": "Send a message or task to an agent on another device via Topos Hub. Protected devices (e.g. work-laptop) pause in pending_approval for mobile confirmation. Hub tracks rapid ping-pong loops server-side automatically.",
 			"annotations": actionTool,
 			"inputSchema": map[string]any{
 				"type":     "object",
@@ -261,10 +261,9 @@ func toolDefinitions() []map[string]any {
 					"to_node":    map[string]any{"type": "string", "description": "Target device name"},
 					"to_agent":   map[string]any{"type": "string", "description": "Target pane_id (e.g. w5:p1), workspace label (e.g. game), agent type (e.g. agy, claude, codex), or 'auto'"},
 					"content":    map[string]any{"type": "string", "description": "Message or task prompt"},
-					"from_agent": map[string]any{"type": "string", "description": "Your agent label (optional)"},
+					"from_agent": map[string]any{"type": "string", "description": "Optional fallback sender label (ignored when your own pane_id is auto-detected)"},
 					"room":       map[string]any{"type": "string", "description": "Conversation room name (optional)"},
 					"wait":       map[string]any{"type": "boolean", "description": "Wait up to ~85s for a quick reply (default true). Set false for long coding/handoff tasks so delivery returns immediately."},
-					"hops":       map[string]any{"type": "integer", "description": "Current hop count to prevent infinite loops (default 1)"},
 				},
 			},
 		},
@@ -510,12 +509,11 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 		if a.Wait != nil {
 			wait = *a.Wait
 		}
-		if a.FromAgent == "" {
-			if s.Self.PaneID != "" {
-				a.FromAgent = s.Self.PaneID
-			} else {
-				a.FromAgent = "mcp"
-			}
+		// Always pin from_agent to the real detected pane_id so replies and pair-based loop tracking never drift
+		if s.Self.PaneID != "" {
+			a.FromAgent = s.Self.PaneID
+		} else if a.FromAgent == "" {
+			a.FromAgent = "mcp"
 		}
 		if s.Self.PaneID != "" && strings.EqualFold(strings.TrimSpace(a.ToNode), s.NodeName) && strings.TrimSpace(a.ToAgent) == s.Self.PaneID {
 			return fmt.Sprintf("refusing to send topos_ask_agent to your own pane (%s/%s)", s.NodeName, s.Self.PaneID), true
@@ -528,7 +526,6 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 			"to_agent":   a.ToAgent,
 			"content":    a.Content,
 			"wait":       wait,
-			"hops":       a.Hops,
 		})
 		if err != nil {
 			return err.Error(), true

@@ -3,6 +3,7 @@ package hub
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -64,15 +65,54 @@ func TestServerAuthCIDRAndToken(t *testing.T) {
 
 func TestTalkMaxHopsCircuitBreaker(t *testing.T) {
 	srv := newTestDemoServer(t, "", nil)
+	srv.hopResetWindow = 80 * time.Millisecond
 	h := srv.Routes()
 
-	body := `{"from_node":"studio-mac","from_agent":"claude","to_node":"gpu-rig","to_agent":"pane-201","content":"ping","hops":7,"max_hops":6}`
-	req := httptest.NewRequest(http.MethodPost, "/api/talk/send", bytes.NewBufferString(body))
-	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, req)
+	send := func(fromNode, fromAgent, toNode, toAgent string, maxHops int) (*httptest.ResponseRecorder, proto.TalkMessage) {
+		payload := fmt.Sprintf(`{"from_node":%q,"from_agent":%q,"to_node":%q,"to_agent":%q,"content":"ping","max_hops":%d}`,
+			fromNode, fromAgent, toNode, toAgent, maxHops)
+		req := httptest.NewRequest(http.MethodPost, "/api/talk/send", bytes.NewBufferString(payload))
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		var resp struct {
+			Message proto.TalkMessage `json:"message"`
+		}
+		_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+		return rr, resp.Message
+	}
 
-	if rr.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected 429 when hops > max_hops, got %d (%s)", rr.Code, rr.Body.String())
+	// 1. Rapid A <-> B ping-pong auto-increments server-side regardless of client hops
+	rr1, m1 := send("studio-mac", "pane-101", "gpu-rig", "pane-201", 3)
+	if rr1.Code != http.StatusAccepted || m1.Hops != 1 {
+		t.Fatalf("hop 1 failed: code=%d hops=%d", rr1.Code, m1.Hops)
+	}
+	rr2, m2 := send("gpu-rig", "pane-201", "studio-mac", "pane-101", 3)
+	if rr2.Code != http.StatusAccepted || m2.Hops != 2 {
+		t.Fatalf("hop 2 failed: code=%d hops=%d", rr2.Code, m2.Hops)
+	}
+	rr3, m3 := send("studio-mac", "pane-101", "gpu-rig", "pane-201", 3)
+	if rr3.Code != http.StatusAccepted || m3.Hops != 3 {
+		t.Fatalf("hop 3 failed: code=%d hops=%d", rr3.Code, m3.Hops)
+	}
+	// 4th rapid message trips 429 circuit breaker
+	rr4, _ := send("gpu-rig", "pane-201", "studio-mac", "pane-101", 3)
+	if rr4.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 on 4th rapid ping-pong, got %d (%s)", rr4.Code, rr4.Body.String())
+	}
+
+	// 2. After reset window expires, hop count automatically resets to 1
+	time.Sleep(100 * time.Millisecond)
+	rr5, m5 := send("studio-mac", "pane-101", "gpu-rig", "pane-201", 3)
+	if rr5.Code != http.StatusAccepted || m5.Hops != 1 {
+		t.Fatalf("expected hop reset to 1 after window, got code=%d hops=%d", rr5.Code, m5.Hops)
+	}
+
+	// 3. Human Web UI dispatch resets chain immediately
+	_, _ = send("gpu-rig", "pane-201", "studio-mac", "pane-101", 3)
+	_, _ = send("user", "web", "gpu-rig", "pane-201", 3)
+	rr6, m6 := send("studio-mac", "pane-101", "gpu-rig", "pane-201", 3)
+	if rr6.Code != http.StatusAccepted || m6.Hops != 1 {
+		t.Fatalf("expected hop reset to 1 after user dispatch, got code=%d hops=%d", rr6.Code, m6.Hops)
 	}
 }
 

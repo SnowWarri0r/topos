@@ -44,21 +44,26 @@ go run ./cmd/topos --demo
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>实时 PTY 终端 + 手机快捷按键栏</strong><br/>
-      <sub>离线内嵌 <code>xterm.js</code> 与 Nerd Font / Noto 符号字体，零方块乱码。</sub><br/><br/>
+      <strong>三端实时 PTY 终端 + 盯住铃铛 + 快捷按键</strong><br/>
+      <sub>macOS / Linux / Windows 原生实时 PTY，离线内嵌 Nerd Font / Noto 符号字体。</sub><br/><br/>
       <img src="docs/screenshots/live-terminal.png" alt="Topos 实时 PTY 终端" />
     </td>
+    <td width="50%" valign="top">
+      <strong>会话级隔离产物预览（图片 / 视频 / HTML / MD）</strong><br/>
+      <sub>按 Agent 会话严格隔离产物，支持 HTTP <code>206</code> 分片流式视频与全屏 Lightbox。</sub><br/><br/>
+      <img src="docs/screenshots/artifacts-preview.png" alt="Topos 会话级产物预览" />
+    </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top">
       <strong>跨机 Agent 协作 + 受保护节点审批闸门</strong><br/>
       <sub>发往受保护节点（如工作电脑）的跨机请求自动挂起，人工批准才放行。</sub><br/><br/>
       <img src="docs/screenshots/agent-talk.png" alt="Topos 跨机审批流" />
     </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
+    <td width="50%" valign="top">
       <strong>显式三层记忆隔离 + 项目设备白名单（ACL）</strong><br/>
       <sub>仅在白名单设备之间同步项目笔记，彻底隔离其他设备。</sub><br/><br/>
-      <img src="docs/screenshots/scoped-memory.png" alt="Topos 三层记忆隔离" width="820" />
+      <img src="docs/screenshots/scoped-memory.png" alt="Topos 三层记忆隔离" />
     </td>
   </tr>
 </table>
@@ -68,10 +73,11 @@ go run ./cmd/topos --demo
 - **Fleet 硬件监控与告警**
   - 实时采集 CPU、负载、内存/Swap、全盘余量（Windows/macOS/Linux 多分区自动识别与 TB 换算）、实时网速、EasyTier peer 延迟、macOS 电池与内存压力、Windows/Linux NVIDIA GPU（`nvidia-smi` 利用率 / 显存 / 温度 / 功耗）。
   - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线（支持 `1h / 6h / 24h / 7d` 切换 + GPU 利用率/温度曲线）、按需查看 **Top 5 CPU / 内存 / 显存占用进程**，支持磁盘告急 / GPU 高温 / Agent 等待确认 / 跨机审批推送到 [ntfy](https://ntfy.sh/)。
-- **零侵入桥接 Herdr 与 `tmux` + 手机端实时切入终端**
+- **零侵入桥接 Herdr 与 `tmux` + 全平台实时 PTY + 会话级产物预览**
   - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），同 Workspace 多 Tab 自动合并卡片并提供弹窗内 **Tab 切换栏**、**隐藏纯 Shell** 开关与**手机端 `+ 新建` 远程拉起会话**，自动识别 `claude` / `codex` / `agy`（Antigravity CLI）/ `opencode` / `aider` / `gemini` 等编程 Agent。
-  - **实时 PTY 切入 + 移动软键盘适配 + 多图直传**：离线内嵌 `xterm.js` 与 Nerd Font / Noto 符号字体（配合 Service Worker 离线缓存秒开），支持手机划屏翻历史、软键盘自动顶起终端、首屏 `Tab / Esc / Ctrl+C / Alt+M / Shift+Tab / Ctrl+Enter / End` 快捷键，以及一次性多选上传图片/剪贴板粘贴直传目标机器 `~/.topos/uploads/`。
-  - **真彩色高频 ANSI 流（全平台）**：默认 400 行 `History` 历史回溯与差分刷新，支持 16/256/24-bit RGB 颜色与直发文本输入。
+  - **macOS / Linux / Windows 三端原生实时 PTY**：Windows 通过原生 `herdr terminal session control` NDJSON 桥接实现无 ConPTY 顽疾的真·实时交互与滚屏；移动端内置多行自适应输入框（光标追踪 + 括号粘贴）、滑动毛玻璃导航与 iOS 弹簧抽屉动画、首屏 `Tab / Esc / Ctrl+C / Alt+M / Shift+Tab / Ctrl+Enter / End` 快捷键，以及多图直传目标机 `~/.topos/uploads/`。
+  - **按会话严格隔离的产物预览（Artifacts Preview）**：终端顶栏一键切到「产物」（后台 Live PTY 保持不断连），按 Agent 与 `session_id` 精准隔离（`agy` 脑区与 `scratch/`、`claude` / `codex` 尾部日志解析、通用终端回溯与项目目录快捷芯片，即使多个 Agent 同在 `~` 启动也互不串场）。内置全屏 Lightbox 预览器，支持图片缩放与滑动切图、**HTTP `206` 分片流式视频/音频拖拽播放**、Markdown 渲染、沙箱 HTML 预览（`CSP sandbox`）、PDF 与一键复制路径/下载。
+  - **Agent 完工 / 卡确认主动推送（Watch）**：点亮任意会话卡片或终端顶栏铃铛即可盯住任务；内置 6 秒防抖避免工具调用闪烁误报，完工或卡确认时自动抓取终端尾部摘要推送到 [ntfy](https://ntfy.sh/)（附带直达终端与直达产物的深链按钮），同时向已打开的网页推送顶部毛玻璃悬浮通知条。
 - **显式 Opt-In 三层记忆隔离与共享（FTS5 全文检索 + 冲突保护）**
   - **绝不扫描或上传**设备原有的 `~/.claude/projects/.../memory/`。
   - 内置 **SQLite FTS5**（BM25 相关性排序 + 中文子串混合召回）与**乐观锁 `revision` 冲突保护**（多机并发修改触发 `409` 并自动保留 `[conflict]` 副本，绝不静默丢数据）。
@@ -81,7 +87,7 @@ go run ./cmd/topos --demo
     - `shared/`：显式全设备与手机端共享。
 - **带安全阀的跨机 Agent 互聊（`toposd mcp`）**
   - 内置 stdio MCP Server，提供 7 个带标准 `readOnlyHint` 注解的工具（`topos_fleet_status`、`topos_agent_read`、`topos_ask_agent`、`topos_talk_history`、`topos_memory_search`、`topos_memory_write`、`topos_memory_delete`），支持纯文本历史读取、紧凑设备摘要、项目级记忆过滤与异步派单回查。
-  - 自带 **`max_hops` 轮次熔断**（默认 6 跳防死循环）与**受保护节点人工审批闸门**（`--approval-nodes work-laptop`，跨机请求会先挂起并推手机，点击「批准」才放行）。
+  - 自带 **服务端自动防死循环熔断**（90 秒内连续乒乓默认最多 8 跳触发 `429`，正常间隔干活或人工介入自动重置）与**受保护节点人工审批闸门**（`--approval-nodes work-laptop`，跨机请求会先挂起并推手机，点击「批准」才放行）。
 
 ## 编译与部署
 
