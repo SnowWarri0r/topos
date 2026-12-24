@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -239,6 +240,15 @@ func (b *Bridge) PromptAgent(ctx context.Context, target, text string, wait bool
 	defer cancel()
 	out, err := exec.CommandContext(tctx, b.binPath, args...).CombinedOutput()
 	if err != nil {
+		if wait && errors.Is(tctx.Err(), context.DeadlineExceeded) {
+			// Prompt was delivered; target agent is still actively working beyond the sync wait window.
+			readCtx, readCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer readCancel()
+			if snap, rerr := b.ReadAgent(readCtx, target, 120, "recent-unwrapped", "text"); rerr == nil {
+				return fmt.Sprintf("[Delivered — target agent is still running after %ds; check live terminal or call topos_agent_read later]\n\n%s", timeoutSec, ExtractReplyAfterPrompt(snap, text)), nil
+			}
+			return fmt.Sprintf("[Delivered — target agent is still running after %ds; check live terminal or call topos_agent_read later]", timeoutSec), nil
+		}
 		return "", fmt.Errorf("herdr agent prompt failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	if wait {
@@ -247,7 +257,11 @@ func (b *Bridge) PromptAgent(ctx context.Context, target, text string, wait bool
 			return ExtractReplyAfterPrompt(snap, text), nil
 		}
 	}
-	return strings.TrimSpace(string(out)), nil
+	res := strings.TrimSpace(string(out))
+	if res == "" {
+		return "Delivered to agent", nil
+	}
+	return res, nil
 }
 
 // ExtractReplyAfterPrompt trims pre-prompt scrollback from a terminal snapshot

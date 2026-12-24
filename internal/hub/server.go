@@ -770,6 +770,9 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
+		if resolved, err := s.resolveAgentTarget(node, req.Target); err == nil {
+			req.Target = resolved
+		}
 		method, payload = "agent.read", req
 	case "prompt":
 		var req proto.AgentPromptReq
@@ -777,12 +780,18 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
+		if resolved, err := s.resolveAgentTarget(node, req.Target); err == nil {
+			req.Target = resolved
+		}
 		method, payload = "agent.prompt", req
 	case "keys":
 		var req proto.AgentSendKeysReq
 		if err := json.Unmarshal(body, &req); err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
+		}
+		if resolved, err := s.resolveAgentTarget(node, req.Target); err == nil {
+			req.Target = resolved
 		}
 		method, payload = "agent.send_keys", req
 	case "upload":
@@ -1004,6 +1013,13 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	resolvedTarget, rerr := s.resolveAgentTarget(req.ToNode, req.ToAgent)
+	if rerr != nil {
+		writeJSON(w, 404, map[string]string{"error": rerr.Error()})
+		return
+	}
+	req.ToAgent = resolvedTarget
+
 	now := time.Now().UTC()
 	msg := proto.TalkMessage{
 		ID:        randID(),
@@ -1044,8 +1060,97 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msgCopy := msg
-	go s.executeTalk(context.Background(), &msgCopy, true)
+	go s.executeTalk(context.Background(), &msgCopy, false)
 	writeJSON(w, 202, map[string]any{"message": msg})
+}
+
+// resolveAgentTarget resolves a pane_id, workspace label, agent type (e.g. "agy", "claude", "codex"),
+// or "auto" into a concrete pane_id on the target node.
+func (s *Server) resolveAgentTarget(nodeName, rawTarget string) (string, error) {
+	target := strings.TrimSpace(rawTarget)
+	if target == "" {
+		return "", fmt.Errorf("target agent is required")
+	}
+	s.mu.RLock()
+	st, ok := s.nodes[nodeName]
+	var agents []proto.AgentInfo
+	if ok {
+		agents = append([]proto.AgentInfo(nil), st.Agents...)
+	}
+	s.mu.RUnlock()
+
+	if !ok || len(agents) == 0 {
+		return target, nil
+	}
+
+	// 1. Exact pane_id match
+	for _, a := range agents {
+		if a.PaneID == target {
+			return a.PaneID, nil
+		}
+	}
+
+	lc := strings.ToLower(target)
+	pickBest := func(cands []proto.AgentInfo) string {
+		if len(cands) == 0 {
+			return ""
+		}
+		for _, a := range cands {
+			if a.Status == "idle" {
+				return a.PaneID
+			}
+		}
+		return cands[0].PaneID
+	}
+
+	// 2. "auto" / "any" -> prefer an idle agent
+	if lc == "auto" || lc == "any" {
+		return pickBest(agents), nil
+	}
+
+	// 3. Exact workspace label match
+	var byWS []proto.AgentInfo
+	for _, a := range agents {
+		if strings.EqualFold(strings.TrimSpace(a.WorkspaceLabel), target) {
+			byWS = append(byWS, a)
+		}
+	}
+	if id := pickBest(byWS); id != "" {
+		return id, nil
+	}
+
+	// 4. Exact agent type match (e.g. "agy", "claude", "codex")
+	var byAgent []proto.AgentInfo
+	for _, a := range agents {
+		if strings.EqualFold(strings.TrimSpace(a.Agent), target) {
+			byAgent = append(byAgent, a)
+		}
+	}
+	if id := pickBest(byAgent); id != "" {
+		return id, nil
+	}
+
+	// 5. Substring match on workspace label, tab label, or title
+	var bySub []proto.AgentInfo
+	for _, a := range agents {
+		hay := strings.ToLower(a.WorkspaceLabel + " " + a.TabLabel + " " + a.Title + " " + a.Agent)
+		if strings.Contains(hay, lc) {
+			bySub = append(bySub, a)
+		}
+	}
+	if id := pickBest(bySub); id != "" {
+		return id, nil
+	}
+
+	var avail []string
+	for _, a := range agents {
+		lbl := a.WorkspaceLabel
+		if lbl == "" {
+			lbl = a.Title
+		}
+		avail = append(avail, fmt.Sprintf("%s(%s/%s)", a.PaneID, a.Agent, lbl))
+	}
+	return "", fmt.Errorf("agent %q not found on %s; available: %s", target, nodeName, strings.Join(avail, ", "))
 }
 
 func (s *Server) handleTalkAction(w http.ResponseWriter, r *http.Request) {

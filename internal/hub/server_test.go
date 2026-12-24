@@ -227,3 +227,28 @@ func TestAgentUploadImageEndpoint(t *testing.T) {
 		t.Fatalf("unexpected upload resp: %+v err=%v", resp, err)
 	}
 }
+
+func TestResolveAgentTargetFuzzyMatching(t *testing.T) {
+	srv := newTestDemoServer(t, "", nil)
+
+	// Exact pane_id
+	if got, err := srv.resolveAgentTarget("gpu-rig", "pane-201"); err != nil || got != "pane-201" {
+		t.Fatalf("exact pane_id failed: got=%q err=%v", got, err)
+	}
+	// Agent type ("claude" on gpu-rig -> pane-202, which is idle)
+	if got, err := srv.resolveAgentTarget("gpu-rig", "claude"); err != nil || got != "pane-202" {
+		t.Fatalf("agent type resolution failed: got=%q err=%v", got, err)
+	}
+	// Workspace label ("shader-lab" on studio-mac -> pane-102)
+	if got, err := srv.resolveAgentTarget("studio-mac", "shader-lab"); err != nil || got != "pane-102" {
+		t.Fatalf("workspace label resolution failed: got=%q err=%v", got, err)
+	}
+	// "auto" on gpu-rig prefers idle agent pane-202 over working pane-201
+	if got, err := srv.resolveAgentTarget("gpu-rig", "auto"); err != nil || got != "pane-202" {
+		t.Fatalf("auto resolution failed: got=%q err=%v", got, err)
+	}
+	// Unknown target returns helpful error listing available panes
+	if _, err := srv.resolveAgentTarget("gpu-rig", "nonexistent"); err == nil {
+		t.Fatal("expected error for nonexistent target")
+	}
+}

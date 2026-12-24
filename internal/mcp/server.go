@@ -152,11 +152,11 @@ func toolDefinitions() []map[string]any {
 				"required": []string{"to_node", "to_agent", "content"},
 				"properties": map[string]any{
 					"to_node":    map[string]any{"type": "string", "description": "Target device name"},
-					"to_agent":   map[string]any{"type": "string", "description": "Target Herdr pane_id"},
+					"to_agent":   map[string]any{"type": "string", "description": "Target pane_id (e.g. w5:p1), workspace label (e.g. game), agent type (e.g. agy, claude, codex), or 'auto'"},
 					"content":    map[string]any{"type": "string", "description": "Message or task prompt"},
 					"from_agent": map[string]any{"type": "string", "description": "Your agent label (optional)"},
 					"room":       map[string]any{"type": "string", "description": "Conversation room name (optional)"},
-					"wait":       map[string]any{"type": "boolean", "description": "Wait for the target agent to finish and return its output (default true)"},
+					"wait":       map[string]any{"type": "boolean", "description": "Wait up to ~85s for a quick reply (default true). Set false for long coding/handoff tasks so delivery returns immediately."},
 					"hops":       map[string]any{"type": "integer", "description": "Current hop count to prevent infinite loops (default 1)"},
 				},
 			},
