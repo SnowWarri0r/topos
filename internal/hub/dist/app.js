@@ -296,6 +296,7 @@ const state = {
   xterm: null,
   fitAddon: null,
   termWS: null,
+  ptyTarget: null,
   termCleanup: null,
   ptyRetryTimer: null,
   ptyRetries: 0,
@@ -912,7 +913,14 @@ function renderTalkFeedHTML() {
             </div>
           </div>
           <div>${esc(m.content)}</div>
-          ${m.reply ? `<div class="talk-reply">${esc(formatTalkReply(m.reply, m.to_agent))}</div>` : ""}
+          ${(() => {
+            if (!m.reply) return "";
+            const txt = formatTalkReply(m.reply, m.to_agent);
+            if (/^Delivered to /i.test(txt) && !txt.includes("\n")) {
+              return `<div class="talk-ack">✓ ${esc(txt)}</div>`;
+            }
+            return `<div class="talk-reply">${esc(txt)}</div>`;
+          })()}
         </div>`;
       }).join("")}
   `;
@@ -1148,7 +1156,7 @@ function bindEvents() {
     const content = $("#talk-content").value.trim();
     await api("/api/talk/send", {
       method: "POST",
-      body: JSON.stringify({ from_node: "user", from_agent: "web", to_node, to_agent, content, wait: false, skip_gate: true }),
+      body: JSON.stringify({ from_node: "user", from_agent: "web", to_node, to_agent, content, wait: false, async_wait: true, skip_gate: true }),
     });
     $("#talk-content").value = "";
     await loadTalks();
@@ -1231,6 +1239,7 @@ function teardownPTY() {
     try { state.termWS.close(); } catch {}
     state.termWS = null;
   }
+  state.ptyTarget = null;
   if (state.xterm) { try { state.xterm.dispose(); } catch {} state.xterm = null; }
   state.fitAddon = null;
   const host = $("#m-xterm");
@@ -1294,8 +1303,9 @@ function setAgentMode(mode, note = "") {
   if (!state.activeAgent) return;
   if (mode === "pty") {
     stopSnapPoll();
-    // Reuse live PTY if still open in background (e.g. returning from Artifacts tab)
-    if (state.termWS && state.termWS.readyState === WebSocket.OPEN && state.xterm) {
+    const wantTarget = `${state.activeAgent.node}|${state.activeAgent.pane}`;
+    // Reuse live PTY ONLY if it belongs to the exact same (node, pane)
+    if (state.termWS && state.termWS.readyState === WebSocket.OPEN && state.xterm && state.ptyTarget === wantTarget) {
       requestAnimationFrame(() => {
         try {
           state.fitAddon?.fit();
@@ -1348,6 +1358,7 @@ function ensureTerminalFonts() {
 
 async function startPTY(node, pane, isRetry = false) {
   teardownPTY();
+  state.ptyTarget = `${node}|${pane}`;
   if (!isRetry) state.ptyRetries = 0;
   if (!window.Terminal || !window.FitAddon) {
     setAgentMode("snap", t("xtermFail"));
@@ -1606,6 +1617,16 @@ function renderModalTabBar() {
 }
 
 async function openAgentModal(node, pane, opts = {}) {
+  // Dismiss any overlapping preview/files drawers so the target terminal is always visible
+  if ($("#preview-modal") && !$("#preview-modal").classList.contains("hidden")) closeArtifactPreview();
+  if ($("#files-modal") && !$("#files-modal").classList.contains("hidden")) hideModal($("#files-modal"));
+
+  const prev = state.activeAgent;
+  if (prev && (prev.node !== node || prev.pane !== pane)) {
+    stopSnapPoll();
+    teardownPTY();
+  }
+
   const ag = state.fleet.flatMap((n) => n.agents || []).find((a) => a.node_name === node && a.pane_id === pane);
   state.activeAgent = { node, pane };
   $("#m-agent-title").textContent = ag ? `${agentDisplayName(ag)} · ${ag.agent}` : `${node}/${pane}`;

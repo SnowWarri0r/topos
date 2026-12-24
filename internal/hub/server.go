@@ -1037,6 +1037,7 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		ToAgent    string `json:"to_agent"`
 		Content    string `json:"content"`
 		Wait       bool   `json:"wait"`
+		AsyncWait  bool   `json:"async_wait"` // return 202 immediately while waiting in background for full reply
 		Hops       int    `json:"hops"`
 		MaxHops    int    `json:"max_hops"`
 		SkipGate   bool   `json:"skip_gate"` // only UI user dispatch can bypass approval gate
@@ -1123,7 +1124,7 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msgCopy := msg
-	go s.executeTalk(context.Background(), &msgCopy, false)
+	go s.executeTalk(context.Background(), &msgCopy, req.AsyncWait)
 	writeJSON(w, 202, map[string]any{"message": msg})
 }
 
