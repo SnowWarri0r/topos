@@ -1406,9 +1406,32 @@ $("#m-prompt-form").onsubmit = async (e) => {
   if (!state.activeAgent) return;
   const inp = $("#m-prompt-input");
   const text = inp.value;
-  if (!text.trim()) return;
   inp.value = "";
   setUploadStatus("");
+
+  // If the input box is empty (user typed directly inside xterm.js), tapping Send submits Enter!
+  if (!text.trim()) {
+    if (state.agentMode === "pty") {
+      if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+        state.termWS.send(JSON.stringify({ type: "in", data: "\r" }));
+        if (state.xterm) state.xterm.focus();
+        return;
+      }
+      const { node, pane } = state.activeAgent;
+      await api(`/api/agents/${encodeURIComponent(node)}/keys`, {
+        method: "POST",
+        body: JSON.stringify({ target: pane, keys: ["enter"] }),
+      });
+      startPTY(node, pane);
+      return;
+    }
+    await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/keys`, {
+      method: "POST",
+      body: JSON.stringify({ target: state.activeAgent.pane, keys: ["enter"] }),
+    });
+    return;
+  }
+
   if (state.agentMode === "pty") {
     if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
       state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
