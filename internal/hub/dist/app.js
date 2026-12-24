@@ -1129,6 +1129,48 @@ function startSnapPoll(node, pane) {
   state.agentPollTimer = setInterval(poll, 2200);
 }
 
+function renderModalTabBar() {
+  const bar = $("#m-tab-bar");
+  if (!bar || !state.activeAgent) return;
+  const { node, pane } = state.activeAgent;
+  const nodeObj = state.fleet.find((n) => n.hello.node_name === node);
+  const all = nodeObj?.agents || [];
+  const cur = all.find((a) => a.pane_id === pane);
+  if (!cur || !cur.workspace_id) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    return;
+  }
+  const siblings = all
+    .filter((a) => a.workspace_id === cur.workspace_id)
+    .sort((a, b) => {
+      const ta = Number(a.tab_label) || 999;
+      const tb = Number(b.tab_label) || 999;
+      if (ta !== tb) return ta - tb;
+      return String(a.pane_id).localeCompare(String(b.pane_id));
+    });
+  if (siblings.length < 2) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    return;
+  }
+  bar.innerHTML = siblings.map((s, idx) => {
+    const lbl = s.tab_label ? `Tab ${s.tab_label}` : `Tab ${idx + 1}`;
+    const dotCls = s.status === "working" ? "working" : s.status === "blocked" ? "blocked" : "";
+    const active = s.pane_id === pane ? "active" : "";
+    return `<button type="button" class="modal-tab-btn ${active}" data-switch-pane="${esc(s.pane_id)}"><span class="tab-dot ${dotCls}"></span><span>${esc(lbl)} · ${esc(s.agent)}</span></button>`;
+  }).join("");
+  bar.classList.remove("hidden");
+  bar.querySelectorAll("[data-switch-pane]").forEach((btn) => {
+    btn.onclick = () => {
+      const targetPane = btn.dataset.switchPane;
+      if (!targetPane || targetPane === state.activeAgent?.pane) return;
+      openAgentModal(node, targetPane, { skipHistory: true });
+      syncURL(true);
+    };
+  });
+}
+
 async function openAgentModal(node, pane, opts = {}) {
   const ag = state.fleet.flatMap((n) => n.agents || []).find((a) => a.node_name === node && a.pane_id === pane);
   const nodeObj = state.fleet.find((n) => n.hello.node_name === node);
@@ -1136,6 +1178,8 @@ async function openAgentModal(node, pane, opts = {}) {
   $("#m-agent-title").textContent = ag ? `${agentDisplayName(ag)} · ${ag.agent}` : `${node}/${pane}`;
   $("#m-agent-sub").textContent = `${node} · ${pane} · ${ag?.status || ""} · ${ag?.cwd || ""}`;
   $("#agent-modal").classList.remove("hidden");
+  renderModalTabBar();
+  syncVisualViewport();
   if (!opts.skipHistory) syncURL(false);
 
   const isWin = nodeObj?.hello?.os === "windows";
@@ -1146,6 +1190,8 @@ function closeAgentModal(opts = {}) {
   state.activeAgent = null;
   stopSnapPoll();
   teardownPTY();
+  const bar = $("#m-tab-bar");
+  if (bar) { bar.classList.add("hidden"); bar.innerHTML = ""; }
   const up = $("#m-upload-status");
   if (up) { up.classList.add("hidden"); up.textContent = ""; }
   $("#agent-modal").classList.add("hidden");
@@ -1499,6 +1545,7 @@ async function loadFleet() {
   state.fleet = res.nodes || [];
   state.approvalNodes = res.approval_nodes || [];
   updateBadges();
+  if (state.activeAgent) renderModalTabBar();
   if (state.tab === "fleet" || state.tab === "agents") {
     if (!isFormFocused()) render();
   } else if (state.tab === "talk") {

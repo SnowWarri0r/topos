@@ -11,21 +11,31 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SnowWarri0r/topos/internal/proto"
 )
 
 type Bridge struct {
-	binPath  string
-	nodeName string
+	binPath   string
+	nodeName  string
+	mu        sync.RWMutex
+	paneTerms map[string]string
 }
 
 func NewBridge(nodeName, explicitPath string) *Bridge {
 	return &Bridge{
-		binPath:  findHerdrBin(explicitPath),
-		nodeName: nodeName,
+		binPath:   findHerdrBin(explicitPath),
+		nodeName:  nodeName,
+		paneTerms: make(map[string]string),
 	}
+}
+
+func (b *Bridge) TerminalID(paneID string) string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.paneTerms[paneID]
 }
 
 func (b *Bridge) Available() bool {
@@ -67,12 +77,35 @@ func findHerdrBin(explicit string) string {
 	return ""
 }
 
+type paneListEnvelope struct {
+	Result struct {
+		Panes []struct {
+			Agent          string `json:"agent"`
+			AgentStatus    string `json:"agent_status"`
+			PaneID         string `json:"pane_id"`
+			TerminalID     string `json:"terminal_id"`
+			WorkspaceID    string `json:"workspace_id"`
+			TabID          string `json:"tab_id"`
+			Cwd            string `json:"cwd"`
+			ForegroundCwd  string `json:"foreground_cwd"`
+			TitleStripped  string `json:"terminal_title_stripped"`
+			Title          string `json:"terminal_title"`
+			Focused        bool   `json:"focused"`
+			StateChangeSeq int64  `json:"state_change_seq"`
+			AgentSession   *struct {
+				Value string `json:"value"`
+			} `json:"agent_session"`
+		} `json:"panes"`
+	} `json:"result"`
+}
+
 type listEnvelope struct {
 	Result struct {
 		Agents []struct {
 			Agent          string `json:"agent"`
 			AgentStatus    string `json:"agent_status"`
 			PaneID         string `json:"pane_id"`
+			TerminalID     string `json:"terminal_id"`
 			WorkspaceID    string `json:"workspace_id"`
 			TabID          string `json:"tab_id"`
 			Cwd            string `json:"cwd"`
@@ -137,45 +170,134 @@ func (b *Bridge) ListAgents(ctx context.Context) ([]proto.AgentInfo, error) {
 		}
 	}
 
-	out, err := exec.CommandContext(tctx, b.binPath, "agent", "list").Output()
-	if err != nil {
-		return nil, err
+	// Collect agent metadata (titles, state_change_seq) first so we can enrich all panes
+	type agentMeta struct {
+		Title          string
+		StateChangeSeq int64
+		TerminalID     string
 	}
-	var env listEnvelope
-	if err := json.Unmarshal(out, &env); err != nil {
-		return nil, err
+	metaByPane := make(map[string]agentMeta)
+	var agentFallback listEnvelope
+	if aout, aerr := exec.CommandContext(tctx, b.binPath, "agent", "list").Output(); aerr == nil {
+		if json.Unmarshal(aout, &agentFallback) == nil {
+			for _, a := range agentFallback.Result.Agents {
+				title := a.TitleStripped
+				if title == "" {
+					title = a.Title
+				}
+				metaByPane[a.PaneID] = agentMeta{
+					Title:          title,
+					StateChangeSeq: a.StateChangeSeq,
+					TerminalID:     a.TerminalID,
+				}
+			}
+		}
 	}
-	res := make([]proto.AgentInfo, 0, len(env.Result.Agents))
-	for _, a := range env.Result.Agents {
-		title := a.TitleStripped
-		if title == "" {
-			title = a.Title
+
+	// Prefer `herdr pane list` so multi-tab workspaces expose BOTH AI agents and shell tabs
+	newTerms := make(map[string]string)
+	var res []proto.AgentInfo
+	if pout, perr := exec.CommandContext(tctx, b.binPath, "pane", "list").Output(); perr == nil {
+		var penv paneListEnvelope
+		if json.Unmarshal(pout, &penv) == nil && len(penv.Result.Panes) > 0 {
+			res = make([]proto.AgentInfo, 0, len(penv.Result.Panes))
+			for _, p := range penv.Result.Panes {
+				meta := metaByPane[p.PaneID]
+				termID := p.TerminalID
+				if termID == "" {
+					termID = meta.TerminalID
+				}
+				if termID != "" {
+					newTerms[p.PaneID] = termID
+				}
+				agentKind := strings.TrimSpace(p.Agent)
+				status := strings.TrimSpace(p.AgentStatus)
+				if agentKind == "" {
+					agentKind = "shell"
+					status = "idle"
+				} else if status == "" || status == "unknown" {
+					status = "idle"
+				}
+				title := meta.Title
+				if title == "" {
+					title = p.TitleStripped
+					if title == "" {
+						title = p.Title
+					}
+				}
+				cwd := p.ForegroundCwd
+				if cwd == "" {
+					cwd = p.Cwd
+				}
+				sid := ""
+				if p.AgentSession != nil {
+					sid = p.AgentSession.Value
+				}
+				seq := p.StateChangeSeq
+				if seq == 0 {
+					seq = meta.StateChangeSeq
+				}
+				res = append(res, proto.AgentInfo{
+					NodeName:       b.nodeName,
+					Agent:          agentKind,
+					Status:         status,
+					PaneID:         p.PaneID,
+					WorkspaceID:    p.WorkspaceID,
+					WorkspaceLabel: wsLabel[p.WorkspaceID],
+					WorkspaceNum:   wsNum[p.WorkspaceID],
+					TabID:          p.TabID,
+					TabLabel:       tabLabel[p.TabID],
+					Cwd:            cwd,
+					Title:          title,
+					SessionID:      sid,
+					Focused:        p.Focused,
+					StateChangeSeq: seq,
+				})
+			}
 		}
-		cwd := a.ForegroundCwd
-		if cwd == "" {
-			cwd = a.Cwd
-		}
-		sid := ""
-		if a.AgentSession != nil {
-			sid = a.AgentSession.Value
-		}
-		res = append(res, proto.AgentInfo{
-			NodeName:       b.nodeName,
-			Agent:          a.Agent,
-			Status:         a.AgentStatus,
-			PaneID:         a.PaneID,
-			WorkspaceID:    a.WorkspaceID,
-			WorkspaceLabel: wsLabel[a.WorkspaceID],
-			WorkspaceNum:   wsNum[a.WorkspaceID],
-			TabID:          a.TabID,
-			TabLabel:       tabLabel[a.TabID],
-			Cwd:            cwd,
-			Title:          title,
-			SessionID:      sid,
-			Focused:        a.Focused,
-			StateChangeSeq: a.StateChangeSeq,
-		})
 	}
+
+	// Fallback if `pane list` returned nothing
+	if len(res) == 0 && len(agentFallback.Result.Agents) > 0 {
+		res = make([]proto.AgentInfo, 0, len(agentFallback.Result.Agents))
+		for _, a := range agentFallback.Result.Agents {
+			if a.TerminalID != "" {
+				newTerms[a.PaneID] = a.TerminalID
+			}
+			title := a.TitleStripped
+			if title == "" {
+				title = a.Title
+			}
+			cwd := a.ForegroundCwd
+			if cwd == "" {
+				cwd = a.Cwd
+			}
+			sid := ""
+			if a.AgentSession != nil {
+				sid = a.AgentSession.Value
+			}
+			res = append(res, proto.AgentInfo{
+				NodeName:       b.nodeName,
+				Agent:          a.Agent,
+				Status:         a.AgentStatus,
+				PaneID:         a.PaneID,
+				WorkspaceID:    a.WorkspaceID,
+				WorkspaceLabel: wsLabel[a.WorkspaceID],
+				WorkspaceNum:   wsNum[a.WorkspaceID],
+				TabID:          a.TabID,
+				TabLabel:       tabLabel[a.TabID],
+				Cwd:            cwd,
+				Title:          title,
+				SessionID:      sid,
+				Focused:        a.Focused,
+				StateChangeSeq: a.StateChangeSeq,
+			})
+		}
+	}
+
+	b.mu.Lock()
+	b.paneTerms = newTerms
+	b.mu.Unlock()
 	return res, nil
 }
 
@@ -194,13 +316,13 @@ func (b *Bridge) ReadAgent(ctx context.Context, target string, lines int, source
 	}
 	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	args := []string{"agent", "read", target, "--source", source, "--format", format}
+	args := []string{"pane", "read", target, "--source", source, "--format", format}
 	if source != "visible" {
 		args = append(args, "--lines", strconv.Itoa(lines))
 	}
 	out, err := exec.CommandContext(tctx, b.binPath, args...).CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("herdr agent read failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("herdr pane read failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
 }
@@ -324,12 +446,12 @@ func (b *Bridge) SendKeys(ctx context.Context, target string, keys []string) err
 	if len(keys) == 0 {
 		return fmt.Errorf("no keys provided")
 	}
-	args := append([]string{"agent", "send-keys", target}, keys...)
+	args := append([]string{"pane", "send-keys", target}, keys...)
 	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(tctx, b.binPath, args...).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("herdr send-keys failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("herdr pane send-keys failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

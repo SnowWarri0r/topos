@@ -312,6 +312,43 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); }
 .modal-title { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal-sub { font-size: 11px; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal-head-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.modal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #0d111a;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.modal-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-family: var(--mono);
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.modal-tab-btn.active {
+  background: rgba(96, 165, 250, 0.16);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: var(--text);
+}
+.tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.tab-dot.working { background: var(--green); }
+.tab-dot.blocked { background: var(--amber); }
 
 .term-stage {
   flex: 1;

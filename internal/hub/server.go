@@ -1095,8 +1095,14 @@ func (s *Server) resolveAgentTarget(nodeName, rawTarget string) (string, error) 
 		if len(cands) == 0 {
 			return ""
 		}
+		// Prefer non-shell AI agents (idle first, then active), falling back to shell tabs
 		for _, a := range cands {
-			if a.Status == "idle" {
+			if a.Agent != "shell" && a.Status == "idle" {
+				return a.PaneID
+			}
+		}
+		for _, a := range cands {
+			if a.Agent != "shell" {
 				return a.PaneID
 			}
 		}

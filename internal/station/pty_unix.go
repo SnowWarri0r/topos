@@ -68,7 +68,11 @@ func (d *Daemon) openPTYSession(req proto.TermOpen, send func(proto.WSMessage) e
 			sendClosed("herdr binary not available on this node")
 			return
 		}
-		cmd = exec.Command(d.herdr.BinPath(), "agent", "attach", req.Target, "--takeover")
+		if termID := d.herdr.TerminalID(req.Target); termID != "" {
+			cmd = exec.Command(d.herdr.BinPath(), "terminal", "attach", termID, "--takeover")
+		} else {
+			cmd = exec.Command(d.herdr.BinPath(), "agent", "attach", req.Target, "--takeover")
+		}
 	}
 
 	// Clean up any stale local PTY session targeting the same pane before re-attaching
