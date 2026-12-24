@@ -125,6 +125,11 @@ func (c *artifactCollector) addFile(rawPath, relPath, source string) {
 	if p == "" {
 		return
 	}
+	if runtime.GOOS == "windows" {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+	}
 	// Allow brain/scratch/upload files under ~/.gemini/antigravity-cli/brain/<id>,
 	// while filtering out system/skill/memory noise for session/terminal log paths.
 	if source == "session" || source == "terminal" {
@@ -197,6 +202,11 @@ func (c *artifactCollector) noteProjectDir(dir string) {
 		return
 	}
 	clean := filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		if abs, err := filepath.Abs(clean); err == nil {
+			clean = abs
+		}
+	}
 	if isHomeOrRootDir(clean, c.home) {
 		return
 	}
