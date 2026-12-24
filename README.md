@@ -130,11 +130,12 @@ Topos **never scans or uploads** existing agent memory directories (`~/.claude/p
 | **`shared`** | `~/mesh-memory/shared/` | Synced across all stations & mobile PWA | Universal preferences, cross-device scratch notes |
 
 ### 4. Guarded Agent-to-Agent Collaboration (`toposd mcp`)
-Expose 5 MCP tools to **Claude Code**, **Codex**, and **Antigravity CLI (`agy`)** via `toposd mcp`:
-- `topos_fleet_status` — inspect all devices' live CPU/RAM/Disk/GPU and online Herdr / `tmux` sessions
-- `topos_agent_read` — read recent output from any agent pane across the mesh
-- `topos_ask_agent` — dispatch a message/task to an agent on another device
-- `topos_memory_search` / `topos_memory_write` — query and write scoped memories while honoring Project ACLs
+Expose 7 MCP tools (with `readOnlyHint` annotations for low-friction auto-approval) to **Claude Code**, **Codex**, and **Antigravity CLI (`agy`)** via `toposd mcp`:
+- `topos_fleet_status` — compact overview of devices' live CPU/RAM/Disks/GPU and online Herdr / `tmux` sessions
+- `topos_agent_read` — read clean plain-text terminal history from any pane across the mesh
+- `topos_ask_agent` — dispatch a message/task to an agent on another device (supports fuzzy workspace/agent-type targets and async `wait=false`)
+- `topos_talk_history` — inspect cross-machine task delivery, approval status, and replies
+- `topos_memory_search` / `topos_memory_write` / `topos_memory_delete` — query (FTS5 + `project` filter), write (optimistic-locking `base_revision`), and clean up scoped memories while honoring Project ACLs
 
 Built-in safety valves:
 - **Max-Hops Circuit Breaker** (`max_hops=6`): prevents runaway agent-to-agent reply loops (`HTTP 429`).

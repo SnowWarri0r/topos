@@ -81,7 +81,7 @@ go run ./cmd/topos --demo
     - `projects/<名>/`：按设备白名单（Project ACL）同步，例如只在家用双机之间共享，彻底隔离工作电脑；
     - `shared/`：显式全设备与手机端共享。
 - **带安全阀的跨机 Agent 互聊（`toposd mcp`）**
-  - 内置 stdio MCP Server（`topos_fleet_status`、`topos_agent_read`、`topos_ask_agent`、`topos_memory_search`、`topos_memory_write`）。
+  - 内置 stdio MCP Server，提供 7 个带标准 `readOnlyHint` 注解的工具（`topos_fleet_status`、`topos_agent_read`、`topos_ask_agent`、`topos_talk_history`、`topos_memory_search`、`topos_memory_write`、`topos_memory_delete`），支持纯文本历史读取、紧凑设备摘要、项目级记忆过滤与异步派单回查。
   - 自带 **`max_hops` 轮次熔断**（默认 6 跳防死循环）与**受保护节点人工审批闸门**（`--approval-nodes work-laptop`，跨机请求会先挂起并推手机，点击「批准」才放行）。
 
 ## 编译与部署

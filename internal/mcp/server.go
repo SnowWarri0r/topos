@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,9 +17,9 @@ import (
 	"github.com/SnowWarri0r/topos/internal/proto"
 )
 
-// Server implements a minimal JSON-RPC 2.0 MCP server over stdio
-// so Claude Code, Codex, and Antigravity can query Fleet hardware,
-// search/write scoped memories, and talk to agents on other machines.
+// Server implements a JSON-RPC 2.0 MCP server over stdio
+// so Claude Code, Codex, and Antigravity CLI (agy) can inspect Fleet hardware,
+// search/write/delete scoped memories, and collaborate across devices.
 type Server struct {
 	HubHTTPURL string
 	NodeName   string
@@ -45,6 +46,8 @@ type rpcErr struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
+
+var ansiStripRe = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
 
 func NewServer(hubHTTPURL, nodeName, token, memRoot string) (*Server, error) {
 	ms, err := memory.NewStore(memRoot, nodeName)
@@ -75,13 +78,26 @@ func (s *Server) ServeStdio() error {
 			continue
 		}
 		if len(req.ID) == 0 || string(req.ID) == "null" {
-			// notification, no response required
+			// notification (e.g. notifications/initialized), no response required
 			continue
 		}
 		resp := s.handle(req)
 		_ = enc.Encode(resp)
 	}
 	return scanner.Err()
+}
+
+func negotiateProtocolVersion(rawParams json.RawMessage) string {
+	var p struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	_ = json.Unmarshal(rawParams, &p)
+	switch p.ProtocolVersion {
+	case "2024-11-05", "2025-03-26", "2025-06-18":
+		return p.ProtocolVersion
+	default:
+		return "2024-11-05"
+	}
 }
 
 func (s *Server) handle(req rpcReq) rpcResp {
@@ -91,10 +107,16 @@ func (s *Server) handle(req rpcReq) rpcResp {
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"protocolVersion": "2024-11-05",
+				"protocolVersion": negotiateProtocolVersion(req.Params),
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "topos", "version": "0.1.0"},
+				"serverInfo":      map[string]any{"name": "topos", "version": "0.2.0"},
 			},
+		}
+	case "ping":
+		return rpcResp{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  map[string]any{},
 		}
 	case "tools/list":
 		return rpcResp{
@@ -125,28 +147,63 @@ func (s *Server) handle(req rpcReq) rpcResp {
 }
 
 func toolDefinitions() []map[string]any {
+	readOnly := map[string]any{
+		"readOnlyHint":    true,
+		"destructiveHint": false,
+		"idempotentHint":  true,
+		"openWorldHint":   false,
+	}
+	writeSafe := map[string]any{
+		"readOnlyHint":    false,
+		"destructiveHint": false,
+		"idempotentHint":  true,
+		"openWorldHint":   false,
+	}
+	actionTool := map[string]any{
+		"readOnlyHint":    false,
+		"destructiveHint": false,
+		"idempotentHint":  false,
+		"openWorldHint":   false,
+	}
+	deleteTool := map[string]any{
+		"readOnlyHint":    false,
+		"destructiveHint": true,
+		"idempotentHint":  true,
+		"openWorldHint":   false,
+	}
+
 	return []map[string]any{
 		{
 			"name":        "topos_fleet_status",
-			"description": "List all devices in the Topos mesh with live hardware telemetry (CPU, RAM, disk, GPU, EasyTier latency) and active Herdr agent sessions.",
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+			"description": "Compact overview of devices in the Topos private mesh (CPU, RAM, disks, NVIDIA GPU) and active Herdr/tmux coding agent sessions. Optionally filter by node.",
+			"annotations": readOnly,
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"node":           map[string]any{"type": "string", "description": "Optional node name filter (e.g. home-mac, gpu-rig)"},
+					"include_shells": map[string]any{"type": "boolean", "description": "Include plain shell tabs in addition to AI agents (default false)"},
+				},
+			},
 		},
 		{
 			"name":        "topos_agent_read",
-			"description": "Read recent terminal output from a Herdr agent pane on any online device.",
+			"description": "Read clean plain-text terminal history from a Herdr or tmux pane on any online device (ANSI codes stripped automatically).",
+			"annotations": readOnly,
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"node", "target"},
 				"properties": map[string]any{
-					"node":   map[string]any{"type": "string", "description": "Target device name (e.g. home-mac, gpu-pc, work-laptop)"},
-					"target": map[string]any{"type": "string", "description": "Herdr pane_id (e.g. w8:p1)"},
-					"lines":  map[string]any{"type": "integer", "description": "Number of recent lines (default 80)"},
+					"node":   map[string]any{"type": "string", "description": "Target device name"},
+					"target": map[string]any{"type": "string", "description": "pane_id (e.g. w8:p1 or tmux:%1), workspace label, agent type, or 'auto'"},
+					"lines":  map[string]any{"type": "integer", "description": "Number of recent lines to read (default 80, max 400)"},
+					"source": map[string]any{"type": "string", "enum": []string{"recent-unwrapped", "visible"}, "description": "Snapshot source (default recent-unwrapped)"},
 				},
 			},
 		},
 		{
 			"name":        "topos_ask_agent",
-			"description": "Send a message or task to an agent on another device via Topos Hub. Protected devices (e.g. work-laptop) require user approval on mobile before execution.",
+			"description": "Send a message or task to an agent on another device via Topos Hub. Protected devices (e.g. work-laptop) pause in pending_approval for mobile confirmation.",
+			"annotations": actionTool,
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"to_node", "to_agent", "content"},
@@ -162,19 +219,35 @@ func toolDefinitions() []map[string]any {
 			},
 		},
 		{
-			"name":        "topos_memory_search",
-			"description": "Full-text search (SQLite FTS5 + CJK substring) across explicit Topos memories. 'local' stays strictly on this device; 'project' respects device whitelists; 'shared' is visible across all devices.",
+			"name":        "topos_talk_history",
+			"description": "Check recent cross-machine agent talk messages, delivery status, approval state, and replies. Useful after dispatching an async (wait=false) or pending_approval task.",
+			"annotations": readOnly,
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"scope": map[string]any{"type": "string", "enum": []string{"local", "project", "shared", "all"}},
-					"query": map[string]any{"type": "string", "description": "Full-text or keyword search query"},
+					"id":    map[string]any{"type": "string", "description": "Optional specific talk message ID to inspect"},
+					"room":  map[string]any{"type": "string", "description": "Optional room filter"},
+					"limit": map[string]any{"type": "integer", "description": "Maximum messages to return (default 10, max 50)"},
+				},
+			},
+		},
+		{
+			"name":        "topos_memory_search",
+			"description": "Full-text search (SQLite FTS5 + CJK substring) across explicit Topos memories. 'local' stays strictly on this device; 'project' respects device whitelists; 'shared' is visible across all devices.",
+			"annotations": readOnly,
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"scope":   map[string]any{"type": "string", "enum": []string{"local", "project", "shared", "all"}},
+					"project": map[string]any{"type": "string", "description": "Optional project name filter when scope is 'project' or 'all'"},
+					"query":   map[string]any{"type": "string", "description": "Full-text or keyword search query"},
 				},
 			},
 		},
 		{
 			"name":        "topos_memory_write",
 			"description": "Write a memory note to local (strictly isolated on this device), project (whitelisted devices), or shared (all devices) scope. Pass base_revision from a prior search for optimistic-locking conflict protection.",
+			"annotations": writeSafe,
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"scope", "title", "content"},
@@ -185,6 +258,20 @@ func toolDefinitions() []map[string]any {
 					"title":         map[string]any{"type": "string"},
 					"content":       map[string]any{"type": "string"},
 					"base_revision": map[string]any{"type": "integer", "description": "Optional expected current revision; returns 409 and preserves a conflict copy if stale"},
+				},
+			},
+		},
+		{
+			"name":        "topos_memory_delete",
+			"description": "Delete an outdated memory note or resolved [conflict] copy from local, project, or shared scope.",
+			"annotations": deleteTool,
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"scope", "id"},
+				"properties": map[string]any{
+					"scope":   map[string]any{"type": "string", "enum": []string{"local", "project", "shared"}},
+					"project": map[string]any{"type": "string", "description": "Required when scope=project"},
+					"id":      map[string]any{"type": "string", "description": "Memory document ID to delete"},
 				},
 			},
 		},
@@ -222,28 +309,118 @@ func (s *Server) hubRequest(method, path string, body any) ([]byte, error) {
 func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 	switch name {
 	case "topos_fleet_status":
+		var a struct {
+			Node          string `json:"node"`
+			IncludeShells bool   `json:"include_shells"`
+		}
+		_ = json.Unmarshal(rawArgs, &a)
 		raw, err := s.hubRequest("GET", "/api/fleet", nil)
 		if err != nil {
 			return err.Error(), true
 		}
-		return string(raw), false
+		var fleet struct {
+			Nodes         []proto.NodeStatusView `json:"nodes"`
+			ApprovalNodes []string               `json:"approval_nodes"`
+		}
+		if err := json.Unmarshal(raw, &fleet); err != nil {
+			return string(raw), false
+		}
+		type compactAgent struct {
+			PaneID    string `json:"pane_id"`
+			Workspace string `json:"workspace,omitempty"`
+			Tab       string `json:"tab,omitempty"`
+			Agent     string `json:"agent"`
+			Status    string `json:"status"`
+			Cwd       string `json:"cwd,omitempty"`
+		}
+		type compactNode struct {
+			Node       string         `json:"node"`
+			OS         string         `json:"os"`
+			MeshIP     string         `json:"mesh_ip,omitempty"`
+			Online     bool           `json:"online"`
+			CPUPct     float64        `json:"cpu_pct,omitempty"`
+			Mem        string         `json:"mem,omitempty"`
+			Disks      []string       `json:"disks,omitempty"`
+			GPUs       []string       `json:"gpus,omitempty"`
+			ShellCount int            `json:"shell_count,omitempty"`
+			Agents     []compactAgent `json:"agents,omitempty"`
+		}
+		filterNode := strings.ToLower(strings.TrimSpace(a.Node))
+		out := make([]compactNode, 0, len(fleet.Nodes))
+		for _, n := range fleet.Nodes {
+			if filterNode != "" && strings.ToLower(n.Hello.NodeName) != filterNode {
+				continue
+			}
+			cn := compactNode{
+				Node:   n.Hello.NodeName,
+				OS:     n.Hello.OS + "/" + n.Hello.Arch,
+				MeshIP: n.Hello.EasyTierIP,
+				Online: n.Online,
+			}
+			if n.Metrics != nil {
+				cn.CPUPct = n.Metrics.CPUPercent
+				cn.Mem = fmt.Sprintf("%.1f/%.0fGB (%.0f%%)", n.Metrics.MemUsedGB, n.Metrics.MemTotalGB, n.Metrics.MemPercent)
+				if len(n.Metrics.Disks) > 0 {
+					for _, dk := range n.Metrics.Disks {
+						cn.Disks = append(cn.Disks, fmt.Sprintf("%s %.1f/%.1fGB free", dk.Mount, dk.FreeGB, dk.TotalGB))
+					}
+				} else if n.Metrics.Disk.TotalGB > 0 {
+					cn.Disks = []string{fmt.Sprintf("%s %.1f/%.1fGB free", n.Metrics.Disk.Mount, n.Metrics.Disk.FreeGB, n.Metrics.Disk.TotalGB)}
+				}
+				for _, g := range n.Metrics.GPUs {
+					cn.GPUs = append(cn.GPUs, fmt.Sprintf("%s util=%.0f%% vram=%.1f/%.1fGB temp=%.0fC", g.Name, g.UtilPercent, g.MemUsedMB/1024, g.MemTotalMB/1024, g.TempC))
+				}
+			}
+			for _, ag := range n.Agents {
+				if ag.Agent == "shell" && !a.IncludeShells {
+					cn.ShellCount++
+					continue
+				}
+				cn.Agents = append(cn.Agents, compactAgent{
+					PaneID:    ag.PaneID,
+					Workspace: ag.WorkspaceLabel,
+					Tab:       ag.TabLabel,
+					Agent:     ag.Agent,
+					Status:    ag.Status,
+					Cwd:       ag.Cwd,
+				})
+			}
+			out = append(out, cn)
+		}
+		b, _ := json.MarshalIndent(map[string]any{
+			"nodes":          out,
+			"approval_nodes": fleet.ApprovalNodes,
+		}, "", "  ")
+		return string(b), false
 
 	case "topos_agent_read":
 		var a struct {
 			Node   string `json:"node"`
 			Target string `json:"target"`
 			Lines  int    `json:"lines"`
+			Source string `json:"source"`
 		}
 		_ = json.Unmarshal(rawArgs, &a)
 		if a.Lines <= 0 {
 			a.Lines = 80
+		} else if a.Lines > 400 {
+			a.Lines = 400
+		}
+		if a.Source == "" {
+			a.Source = "recent-unwrapped"
 		}
 		raw, err := s.hubRequest("POST", "/api/agents/"+url.PathEscape(a.Node)+"/read", proto.AgentReadReq{
 			Target: a.Target,
 			Lines:  a.Lines,
+			Source: a.Source,
+			Format: "text",
 		})
 		if err != nil {
 			return err.Error(), true
+		}
+		var resp proto.AgentReadResp
+		if json.Unmarshal(raw, &resp) == nil {
+			return strings.TrimSpace(ansiStripRe.ReplaceAllString(resp.Output, "")), false
 		}
 		return string(raw), false
 
@@ -280,17 +457,56 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 		}
 		return string(raw), false
 
+	case "topos_talk_history":
+		var a struct {
+			ID    string `json:"id"`
+			Room  string `json:"room"`
+			Limit int    `json:"limit"`
+		}
+		_ = json.Unmarshal(rawArgs, &a)
+		if a.Limit <= 0 {
+			a.Limit = 10
+		} else if a.Limit > 50 {
+			a.Limit = 50
+		}
+		raw, err := s.hubRequest("GET", "/api/talk", nil)
+		if err != nil {
+			return err.Error(), true
+		}
+		var resp struct {
+			Messages []proto.TalkMessage `json:"messages"`
+		}
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			return string(raw), false
+		}
+		var filtered []proto.TalkMessage
+		for _, m := range resp.Messages {
+			if a.ID != "" && m.ID != a.ID {
+				continue
+			}
+			if a.Room != "" && !strings.EqualFold(m.Room, a.Room) {
+				continue
+			}
+			filtered = append(filtered, m)
+			if len(filtered) >= a.Limit {
+				break
+			}
+		}
+		b, _ := json.MarshalIndent(filtered, "", "  ")
+		return string(b), false
+
 	case "topos_memory_search":
 		var a struct {
-			Scope string `json:"scope"`
-			Query string `json:"query"`
+			Scope   string `json:"scope"`
+			Project string `json:"project"`
+			Query   string `json:"query"`
 		}
 		_ = json.Unmarshal(rawArgs, &a)
 		if a.Scope == "" {
 			a.Scope = "all"
 		}
 		var out []proto.MemoryDoc
-		if a.Scope == "local" || a.Scope == "all" {
+		if (a.Scope == "local" || a.Scope == "all") && a.Project == "" {
 			localDocs, _ := s.MemStore.List("local", a.Query)
 			out = append(out, localDocs...)
 		}
@@ -299,16 +515,22 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 			if a.Scope != "all" {
 				q.Set("scope", a.Scope)
 			}
-			q.Set("q", a.Query)
+			if a.Project != "" {
+				q.Set("project", a.Project)
+			}
+			if a.Query != "" {
+				q.Set("q", a.Query)
+			}
 			q.Set("requester", s.NodeName)
 			raw, err := s.hubRequest("GET", "/api/memories?"+q.Encode(), nil)
-			if err == nil {
-				var resp struct {
-					Docs []proto.MemoryDoc `json:"docs"`
-				}
-				if json.Unmarshal(raw, &resp) == nil {
-					out = append(out, resp.Docs...)
-				}
+			if err != nil {
+				return fmt.Sprintf("hub memory search failed: %v", err), true
+			}
+			var resp struct {
+				Docs []proto.MemoryDoc `json:"docs"`
+			}
+			if json.Unmarshal(raw, &resp) == nil {
+				out = append(out, resp.Docs...)
 			}
 		}
 		b, _ := json.MarshalIndent(out, "", "  ")
@@ -327,6 +549,34 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 			return string(b), false
 		}
 		raw, err := s.hubRequest("PUT", "/api/memories", a)
+		if err != nil {
+			return err.Error(), true
+		}
+		return string(raw), false
+
+	case "topos_memory_delete":
+		var a struct {
+			Scope   string `json:"scope"`
+			Project string `json:"project"`
+			ID      string `json:"id"`
+		}
+		_ = json.Unmarshal(rawArgs, &a)
+		if a.Scope == "" || a.ID == "" {
+			return "scope and id are required", true
+		}
+		if a.Scope == "local" {
+			if err := s.MemStore.Delete("local", "", a.ID); err != nil {
+				return err.Error(), true
+			}
+			return `{"ok": true}`, false
+		}
+		q := url.Values{}
+		q.Set("scope", a.Scope)
+		if a.Project != "" {
+			q.Set("project", a.Project)
+		}
+		q.Set("id", a.ID)
+		raw, err := s.hubRequest("DELETE", "/api/memories?"+q.Encode(), nil)
 		if err != nil {
 			return err.Error(), true
 		}
