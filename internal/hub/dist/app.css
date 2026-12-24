@@ -263,7 +263,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); }
 
 .modal {
   position: fixed;
-  inset: 0;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--vvh, 100dvh);
   z-index: 50;
   background: rgba(4, 6, 10, 0.78);
   backdrop-filter: blur(6px);
@@ -277,7 +280,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); }
 .modal-sheet {
   width: 100%;
   max-width: 1080px;
-  height: 92dvh;
+  height: 94%;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px 16px 0 0;
@@ -285,8 +288,18 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); }
   flex-direction: column;
   overflow: hidden;
 }
+.modal.kb-open .modal-sheet {
+  height: 100%;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+}
+.modal.kb-open .prompt-bar {
+  padding-bottom: 8px;
+}
 @media (min-width: 720px) {
-  .modal-sheet { border-radius: 16px; height: 86dvh; }
+  .modal-sheet { border-radius: 16px; height: 86%; }
 }
 .modal-head {
   display: flex;

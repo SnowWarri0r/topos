@@ -83,9 +83,10 @@ const I18N = {
     noOutput: "(no output)",
     uploadingImg: "Uploading image to remote machine...",
     uploadOk: "Uploaded → ",
+    uploadMultiOk: "Uploaded {n} images",
     uploadErr: "Image upload failed: ",
     uploadTooLarge: "Image exceeds 15 MB limit",
-    uploadBtnTitle: "Upload image (or paste into input)",
+    uploadBtnTitle: "Upload images (multi-select or paste)",
   },
   zh: {
     langBtn: "EN",
@@ -171,9 +172,10 @@ const I18N = {
     noOutput: "(无输出)",
     uploadingImg: "正在上传图片到目标机器...",
     uploadOk: "已上传 → ",
+    uploadMultiOk: "已上传 {n} 张图片",
     uploadErr: "图片上传失败: ",
     uploadTooLarge: "图片不能超过 15 MB",
-    uploadBtnTitle: "上传图片到目标电脑（也支持直接粘贴截图）",
+    uploadBtnTitle: "上传图片到目标电脑（支持多选或直接粘贴截图）",
   },
 };
 
@@ -1163,39 +1165,66 @@ function setUploadStatus(text, isErr = false) {
   el.classList.remove("hidden");
 }
 
-async function uploadImageFile(file) {
-  if (!state.activeAgent || !file) return;
-  if (file.size > 15 * 1024 * 1024) {
-    setUploadStatus(t("uploadTooLarge"), true);
-    return;
-  }
+async function uploadImageFiles(files) {
+  const list = Array.from(files || []).filter(Boolean);
+  if (!state.activeAgent || list.length === 0) return;
+
   const btn = $("#m-img-btn");
   if (btn) { btn.disabled = true; btn.innerHTML = SVG_SPIN; }
-  setUploadStatus(t("uploadingImg"), false);
+
+  let uploadedCount = 0;
+  let totalBytes = 0;
+  let lastPath = "";
+  let lastErr = "";
+
   try {
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => reject(new Error("file read failed"));
-      reader.readAsDataURL(file);
-    });
-    const res = await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/upload`, {
-      method: "POST",
-      body: JSON.stringify({
-        filename: file.name || "pasted-image.png",
-        data_b64: dataUrl,
-      }),
-    });
-    const remotePath = res.path || "";
-    const formatted = /\s/.test(remotePath) ? `"${remotePath}"` : remotePath;
-    const inp = $("#m-prompt-input");
-    if (inp && formatted) {
-      const cur = inp.value.trim();
-      inp.value = cur ? `${cur} ${formatted} ` : `${formatted} `;
-      inp.focus();
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i];
+      if (file.size > 15 * 1024 * 1024) {
+        lastErr = `${file.name || "image"}: ${t("uploadTooLarge")}`;
+        continue;
+      }
+      const prefix = list.length > 1 ? `(${i + 1}/${list.length}) ` : "";
+      setUploadStatus(prefix + t("uploadingImg"), false);
+
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("file read failed"));
+        reader.readAsDataURL(file);
+      });
+      const res = await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/upload`, {
+        method: "POST",
+        body: JSON.stringify({
+          filename: file.name || `image-${i + 1}.png`,
+          data_b64: dataUrl,
+        }),
+      });
+      const remotePath = res.path || "";
+      if (remotePath) {
+        const formatted = /\s/.test(remotePath) ? `"${remotePath}"` : remotePath;
+        const inp = $("#m-prompt-input");
+        if (inp) {
+          const cur = inp.value.trim();
+          inp.value = cur ? `${cur} ${formatted} ` : `${formatted} `;
+        }
+        uploadedCount++;
+        totalBytes += (res.size || file.size || 0);
+        lastPath = remotePath;
+      }
     }
-    const kb = Math.max(1, Math.round((res.size || file.size) / 1024));
-    setUploadStatus(`${t("uploadOk")}${remotePath} (${kb} KB)`, false);
+
+    const inp = $("#m-prompt-input");
+    if (inp && uploadedCount > 0) inp.focus();
+
+    const kb = Math.max(1, Math.round(totalBytes / 1024));
+    if (uploadedCount > 1) {
+      setUploadStatus(`${t("uploadMultiOk").replace("{n}", String(uploadedCount))} (${kb} KB)${lastErr ? " · " + lastErr : ""}`, !!lastErr);
+    } else if (uploadedCount === 1) {
+      setUploadStatus(`${t("uploadOk")}${lastPath} (${kb} KB)`, false);
+    } else if (lastErr) {
+      setUploadStatus(t("uploadErr") + lastErr, true);
+    }
   } catch (e) {
     setUploadStatus(t("uploadErr") + e.message, true);
   } finally {
@@ -1205,22 +1234,60 @@ async function uploadImageFile(file) {
 
 $("#m-img-btn").onclick = () => $("#m-img-file")?.click();
 $("#m-img-file").onchange = async (e) => {
-  const file = e.target.files?.[0];
+  const files = Array.from(e.target.files || []);
   e.target.value = "";
-  if (file) await uploadImageFile(file);
+  if (files.length) await uploadImageFiles(files);
 };
 $("#m-prompt-input").addEventListener("paste", async (e) => {
   const items = e.clipboardData?.items;
   if (!items) return;
+  const imgFiles = [];
   for (const item of items) {
     if (item.type && item.type.startsWith("image/")) {
-      e.preventDefault();
-      const file = item.getAsFile();
-      if (file) await uploadImageFile(file);
-      return;
+      const f = item.getAsFile();
+      if (f) imgFiles.push(f);
     }
   }
+  if (imgFiles.length) {
+    e.preventDefault();
+    await uploadImageFiles(imgFiles);
+  }
 });
+
+// Keep Agent modal pinned cleanly above the mobile virtual keyboard and re-fit xterm.js
+let vvBaselineHeight = window.innerHeight;
+function syncVisualViewport() {
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : window.innerHeight;
+  const top = vv ? vv.offsetTop : 0;
+  if (h > vvBaselineHeight) vvBaselineHeight = h;
+  const kbOpen = window.innerWidth < 720 && (vvBaselineHeight - h > 120);
+
+  document.documentElement.style.setProperty("--vvh", `${Math.round(h)}px`);
+  document.documentElement.style.setProperty("--vv-top", `${Math.round(top)}px`);
+  const modal = $("#agent-modal");
+  if (modal) modal.classList.toggle("kb-open", kbOpen);
+
+  if (state.activeAgent && state.agentMode === "pty" && state.fitAddon && state.xterm) {
+    requestAnimationFrame(() => {
+      try {
+        state.fitAddon.fit();
+        if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+          state.termWS.send(JSON.stringify({ type: "resize", cols: state.xterm.cols, rows: state.xterm.rows }));
+        }
+      } catch {}
+    });
+  } else if (state.activeAgent && state.agentMode === "snap") {
+    const out = $("#m-term-out");
+    if (out) out.scrollTop = out.scrollHeight;
+  }
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncVisualViewport);
+  window.visualViewport.addEventListener("scroll", syncVisualViewport);
+}
+window.addEventListener("resize", syncVisualViewport);
+syncVisualViewport();
 
 $("#m-close").onclick = closeAgentModal;
 $("#m-mode-pty").onclick = () => setAgentMode("pty");
