@@ -359,6 +359,17 @@ async function toggleAgentWatch(node, pane) {
 function showWatchToast(ev) {
   const stack = $("#toast-stack");
   if (!stack || !ev) return;
+  // Don't pop an in-app toast if the user is already actively viewing this exact terminal
+  if (
+    document.visibilityState === "visible" &&
+    state.activeAgent &&
+    state.activeAgent.node === ev.node &&
+    state.activeAgent.pane === ev.pane &&
+    state.agentMode !== "art" &&
+    !$("#agent-modal")?.classList.contains("hidden")
+  ) {
+    return;
+  }
   const isBlocked = ev.kind === "blocked";
   const card = document.createElement("div");
   card.className = "toast-card";
