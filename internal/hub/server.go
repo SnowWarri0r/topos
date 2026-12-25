@@ -1200,7 +1200,7 @@ func (s *Server) resolveAgentTarget(nodeName, rawTarget string, excludePane ...s
 	}
 
 	lc := strings.ToLower(target)
-	pickBest := func(cands []proto.AgentInfo) string {
+	filterCands := func(cands []proto.AgentInfo) []proto.AgentInfo {
 		var filtered []proto.AgentInfo
 		for _, a := range cands {
 			if skipSelf != "" && a.PaneID == skipSelf {
@@ -1208,6 +1208,21 @@ func (s *Server) resolveAgentTarget(nodeName, rawTarget string, excludePane ...s
 			}
 			filtered = append(filtered, a)
 		}
+		return filtered
+	}
+	formatCands := func(cands []proto.AgentInfo) string {
+		parts := make([]string, 0, len(cands))
+		for _, a := range cands {
+			lbl := a.WorkspaceLabel
+			if lbl == "" {
+				lbl = a.Title
+			}
+			parts = append(parts, fmt.Sprintf("%s(%s/%s)", a.PaneID, a.Agent, lbl))
+		}
+		return strings.Join(parts, ", ")
+	}
+	pickBest := func(cands []proto.AgentInfo) string {
+		filtered := filterCands(cands)
 		if len(filtered) == 0 {
 			return ""
 		}
@@ -1224,35 +1239,86 @@ func (s *Server) resolveAgentTarget(nodeName, rawTarget string, excludePane ...s
 		}
 		return filtered[0].PaneID
 	}
+	pickUnique := func(cands []proto.AgentInfo, allowSameWorkspace bool) (string, error) {
+		filtered := filterCands(cands)
+		if len(filtered) == 0 {
+			return "", nil
+		}
+		// Prefer non-shell AI agents when a workspace contains both an AI pane and a shell tab
+		var nonShell []proto.AgentInfo
+		for _, a := range filtered {
+			if a.Agent != "shell" {
+				nonShell = append(nonShell, a)
+			}
+		}
+		pool := nonShell
+		if len(pool) == 0 {
+			pool = filtered
+		}
+		if len(pool) == 1 {
+			return pool[0].PaneID, nil
+		}
+		if allowSameWorkspace {
+			wsID := pool[0].WorkspaceID
+			sameWS := wsID != ""
+			for _, a := range pool[1:] {
+				if a.WorkspaceID != wsID {
+					sameWS = false
+					break
+				}
+			}
+			if sameWS {
+				return pickBest(pool), nil
+			}
+		}
+		return "", fmt.Errorf("ambiguous target %q on %s (matches %d panes: %s) — specify the exact pane_id instead", target, nodeName, len(pool), formatCands(pool))
+	}
 
 	// 2. "auto" / "any" -> prefer an idle agent
 	if lc == "auto" || lc == "any" {
-		return pickBest(agents), nil
-	}
-
-	// 3. Exact workspace label match
-	var byWS []proto.AgentInfo
-	for _, a := range agents {
-		if strings.EqualFold(strings.TrimSpace(a.WorkspaceLabel), target) {
-			byWS = append(byWS, a)
+		if id := pickBest(agents); id != "" {
+			return id, nil
 		}
 	}
-	if id := pickBest(byWS); id != "" {
-		return id, nil
-	}
 
-	// 4. Exact agent type match (e.g. "agy", "claude", "codex")
+	// 2.5. If target is a generic agent type name (e.g. "agy", "claude", "codex") and 2+ panes
+	// of that type exist on this node, ALWAYS require disambiguation — even if one workspace
+	// happens to be named "agy" (otherwise calls meant for "game agy" silently hit workspace "agy"!).
 	var byAgent []proto.AgentInfo
 	for _, a := range agents {
 		if strings.EqualFold(strings.TrimSpace(a.Agent), target) {
 			byAgent = append(byAgent, a)
 		}
 	}
-	if id := pickBest(byAgent); id != "" {
+	if len(filterCands(byAgent)) > 1 {
+		if id, err := pickUnique(byAgent, false); err != nil {
+			return "", err
+		} else if id != "" {
+			return id, nil
+		}
+	}
+
+	// 3. Exact workspace label match (unique workspace only)
+	var byWS []proto.AgentInfo
+	for _, a := range agents {
+		if strings.EqualFold(strings.TrimSpace(a.WorkspaceLabel), target) {
+			byWS = append(byWS, a)
+		}
+	}
+	if id, err := pickUnique(byWS, true); err != nil {
+		return "", err
+	} else if id != "" {
 		return id, nil
 	}
 
-	// 5. Substring match on workspace label, tab label, or title
+	// 4. Exact agent type match (when unique)
+	if id, err := pickUnique(byAgent, false); err != nil {
+		return "", err
+	} else if id != "" {
+		return id, nil
+	}
+
+	// 5. Substring match on workspace label, tab label, or title — ONLY when unambiguous!
 	var bySub []proto.AgentInfo
 	for _, a := range agents {
 		hay := strings.ToLower(a.WorkspaceLabel + " " + a.TabLabel + " " + a.Title + " " + a.Agent)
@@ -1260,19 +1326,13 @@ func (s *Server) resolveAgentTarget(nodeName, rawTarget string, excludePane ...s
 			bySub = append(bySub, a)
 		}
 	}
-	if id := pickBest(bySub); id != "" {
+	if id, err := pickUnique(bySub, false); err != nil {
+		return "", err
+	} else if id != "" {
 		return id, nil
 	}
 
-	var avail []string
-	for _, a := range agents {
-		lbl := a.WorkspaceLabel
-		if lbl == "" {
-			lbl = a.Title
-		}
-		avail = append(avail, fmt.Sprintf("%s(%s/%s)", a.PaneID, a.Agent, lbl))
-	}
-	return "", fmt.Errorf("agent %q not found on %s; available: %s", target, nodeName, strings.Join(avail, ", "))
+	return "", fmt.Errorf("agent %q not found on %s; available: %s", target, nodeName, formatCands(agents))
 }
 
 func (s *Server) handleTalkAction(w http.ResponseWriter, r *http.Request) {

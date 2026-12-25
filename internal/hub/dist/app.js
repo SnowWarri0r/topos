@@ -297,6 +297,7 @@ const state = {
   fitAddon: null,
   termWS: null,
   ptyTarget: null,
+  ptySeq: 0,
   termCleanup: null,
   ptyRetryTimer: null,
   ptyRetries: 0,
@@ -1241,6 +1242,7 @@ function ansiToHtml(raw) {
 }
 
 function teardownPTY() {
+  state.ptySeq = (state.ptySeq || 0) + 1;
   clearTimeout(state.ptyRetryTimer);
   state.ptyRetryTimer = null;
   if (state.termCleanup) { try { state.termCleanup(); } catch {} state.termCleanup = null; }
@@ -1369,6 +1371,7 @@ function ensureTerminalFonts() {
 
 async function startPTY(node, pane, isRetry = false) {
   teardownPTY();
+  const mySeq = state.ptySeq;
   state.ptyTarget = `${node}|${pane}`;
   if (!isRetry) state.ptyRetries = 0;
   if (!window.Terminal || !window.FitAddon) {
@@ -1379,6 +1382,9 @@ async function startPTY(node, pane, isRetry = false) {
     ensureTerminalFonts(),
     new Promise((r) => setTimeout(r, 3500)),
   ]);
+  if (mySeq !== state.ptySeq || !state.activeAgent || state.activeAgent.node !== node || state.activeAgent.pane !== pane) {
+    return;
+  }
   const isMobile = window.innerWidth < 640;
   const term = new window.Terminal({
     fontSize: isMobile ? 11.5 : 13,
@@ -1407,6 +1413,10 @@ async function startPTY(node, pane, isRetry = false) {
   state.fitAddon = fit;
 
   requestAnimationFrame(() => {
+    if (mySeq !== state.ptySeq || !state.activeAgent || state.activeAgent.node !== node || state.activeAgent.pane !== pane) {
+      try { term.dispose(); } catch {}
+      return;
+    }
     try { fit.fit(); } catch {}
     const cols = Math.max(40, term.cols || 100);
     const rows = Math.max(12, term.rows || 28);
@@ -1416,6 +1426,7 @@ async function startPTY(node, pane, isRetry = false) {
     state.termWS = ws;
 
     term.onData((data) => {
+      if (mySeq !== state.ptySeq) return;
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "in", data }));
       }
@@ -1423,6 +1434,7 @@ async function startPTY(node, pane, isRetry = false) {
 
     // Forward Ctrl+Enter (CSI-u) and Alt+M cleanly from physical keyboards in browser
     term.attachCustomKeyEventHandler((ev) => {
+      if (mySeq !== state.ptySeq) return true;
       if (ev.type !== "keydown") return true;
       if (ws.readyState !== WebSocket.OPEN) return true;
       if (ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key === "Enter") {
@@ -1439,6 +1451,11 @@ async function startPTY(node, pane, isRetry = false) {
     });
 
     ws.onopen = () => {
+      if (mySeq !== state.ptySeq) {
+        ws._intentional = true;
+        try { ws.close(); } catch {}
+        return;
+      }
       state.ptyRetries = 0;
       if ($("#m-upload-status")?.textContent === t("ptyReconnecting")) setUploadStatus("");
       const isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
@@ -1447,6 +1464,7 @@ async function startPTY(node, pane, isRetry = false) {
     };
 
     ws.onmessage = (ev) => {
+      if (mySeq !== state.ptySeq) return;
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === "out" && msg.data) {
@@ -1474,7 +1492,7 @@ async function startPTY(node, pane, isRetry = false) {
     };
 
     ws.onclose = () => {
-      if (ws._intentional) return;
+      if (ws._intentional || mySeq !== state.ptySeq) return;
       if (state.activeAgent && state.agentMode === "pty") {
         schedulePTYReconnect(node, pane);
       }
@@ -1869,7 +1887,8 @@ document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
       }
       return;
     }
-    if (state.agentMode === "pty" && state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+    const activeKey = `${state.activeAgent.node}|${state.activeAgent.pane}`;
+    if (state.agentMode === "pty" && state.termWS && state.termWS.readyState === WebSocket.OPEN && state.ptyTarget === activeKey) {
       const seq = btn.dataset.seq
         .replace(/\\r/g, "\r")
         .replace(/\\t/g, "\t")
@@ -1994,10 +2013,11 @@ $("#m-prompt-form").onsubmit = async (e) => {
   autoGrowPrompt();
   setUploadStatus("");
 
+  const activeKey = `${state.activeAgent.node}|${state.activeAgent.pane}`;
   // If the input box is empty (user typed directly inside xterm.js), tapping Send submits Enter!
   if (!text.trim()) {
     if (state.agentMode === "pty") {
-      if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+      if (state.termWS && state.termWS.readyState === WebSocket.OPEN && state.ptyTarget === activeKey) {
         state.termWS.send(JSON.stringify({ type: "in", data: "\r" }));
         if (state.xterm && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) state.xterm.focus();
         return;
@@ -2018,7 +2038,7 @@ $("#m-prompt-form").onsubmit = async (e) => {
   }
 
   if (state.agentMode === "pty") {
-    if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+    if (state.termWS && state.termWS.readyState === WebSocket.OPEN && state.ptyTarget === activeKey) {
       // Use Bracketed Paste for multi-line prompts so agents receive the entire block as one prompt
       if (text.includes("\n")) {
         const ws = state.termWS;

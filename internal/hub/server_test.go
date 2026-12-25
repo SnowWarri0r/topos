@@ -347,3 +347,44 @@ func TestResolveAgentTargetFuzzyMatching(t *testing.T) {
 		t.Fatalf("unexpected create resp: %+v err=%v", created, err)
 	}
 }
+
+func TestResolveAgentTargetDisambiguation(t *testing.T) {
+	srv := newTestDemoServer(t, "", nil)
+	srv.mu.Lock()
+	srv.nodes["mini"] = &nodeState{
+		Online: true,
+		Agents: []proto.AgentInfo{
+			{NodeName: "mini", PaneID: "w4:p1", WorkspaceID: "w4", WorkspaceLabel: "game", Agent: "claude", Status: "idle"},
+			{NodeName: "mini", PaneID: "w4:p2", WorkspaceID: "w4", WorkspaceLabel: "game", Agent: "shell", Status: "idle"},
+			{NodeName: "mini", PaneID: "w8:p1", WorkspaceID: "w8", WorkspaceLabel: "ticket", Agent: "claude", Status: "idle"},
+			{NodeName: "mini", PaneID: "wH:pA", WorkspaceID: "wH", WorkspaceLabel: "agy", Agent: "agy", Status: "working"},
+			{NodeName: "mini", PaneID: "wM:p1", WorkspaceID: "wM", WorkspaceLabel: "game agy", Agent: "agy", Status: "idle"},
+		},
+	}
+	srv.mu.Unlock()
+
+	// Exact workspace label "game" must uniquely resolve to w4:p1 (ignoring shell tab w4:p2)
+	if got, err := srv.resolveAgentTarget("mini", "game"); err != nil || got != "w4:p1" {
+		t.Fatalf("expected unique workspace 'game' -> w4:p1, got=%q err=%v", got, err)
+	}
+
+	// Ambiguous agent type "claude" (2 panes) must refuse instead of silently misrouting
+	if got, err := srv.resolveAgentTarget("mini", "claude"); err == nil {
+		t.Fatalf("expected disambiguation error for 'claude', got %q", got)
+	}
+
+	// Ambiguous agent type "agy" (2 panes) must refuse when neither is excluded
+	if got, err := srv.resolveAgentTarget("mini", "agy"); err == nil {
+		t.Fatalf("expected disambiguation error for 'agy', got %q", got)
+	}
+
+	// When caller wH:pA excludes itself, "agy" resolves uniquely to wM:p1
+	if got, err := srv.resolveAgentTarget("mini", "agy", "wH:pA"); err != nil || got != "wM:p1" {
+		t.Fatalf("expected 'agy' excluding wH:pA -> wM:p1, got=%q err=%v", got, err)
+	}
+
+	// Ambiguous substring "gam" matches both "game" and "game agy" -> must refuse
+	if got, err := srv.resolveAgentTarget("mini", "gam"); err == nil {
+		t.Fatalf("expected disambiguation error for substring 'gam', got %q", got)
+	}
+}
