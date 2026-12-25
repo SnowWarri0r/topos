@@ -450,21 +450,89 @@ function showWatchToast(ev) {
       <button type="button" class="btn btn-sm" data-toast-open="art">${t("modeArt")}</button>
       <button type="button" class="btn btn-sm" data-toast-dismiss="1" style="margin-left:auto">${t("close")}</button>
     </div>
+    <div class="toast-grabber" aria-hidden="true"></div>
   `;
-  const dismiss = () => {
+  let dismissed = false;
+  let timer = null;
+  const dismiss = (flingUp = false) => {
+    if (dismissed) return;
+    dismissed = true;
+    clearTimeout(timer);
+    card.style.transition = "";
+    card.style.transform = "";
+    card.style.opacity = "";
     card.classList.remove("show");
-    setTimeout(() => card.remove(), 350);
+    if (flingUp) card.classList.add("dismiss-up");
+    setTimeout(() => card.remove(), flingUp ? 260 : 350);
   };
-  const timer = setTimeout(dismiss, 10000);
+  const armTimer = (ms = 10000) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => dismiss(true), ms);
+  };
+  armTimer();
+
+  // iOS-style swipe-up-to-dismiss with rubber-band resistance when pulling down
+  let startY = null;
+  let lastY = 0;
+  let startT = 0;
+  let dragging = false;
+  card.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || dismissed) return;
+    startY = e.touches[0].clientY;
+    lastY = startY;
+    startT = performance.now();
+    dragging = false;
+    clearTimeout(timer);
+  }, { passive: true });
+  card.addEventListener("touchmove", (e) => {
+    if (startY === null || e.touches.length !== 1 || dismissed) return;
+    const y = e.touches[0].clientY;
+    const dy = y - startY;
+    lastY = y;
+    if (!dragging && Math.abs(dy) < 6) return;
+    dragging = true;
+    e.preventDefault();
+    card.style.transition = "none";
+    if (dy < 0) {
+      card.style.transform = `translate3d(0, ${dy}px, 0)`;
+      card.style.opacity = String(Math.max(0.2, 1 + dy / 140));
+    } else {
+      const resist = Math.pow(dy, 0.72) * 0.65;
+      card.style.transform = `translate3d(0, ${resist}px, 0)`;
+      card.style.opacity = "1";
+    }
+  }, { passive: false });
+  const finishTouch = () => {
+    if (startY === null || dismissed) return;
+    const dy = lastY - startY;
+    const dt = Math.max(1, performance.now() - startT);
+    const velocity = dy / dt; // px/ms (negative = upward flick)
+    startY = null;
+    if (!dragging) {
+      armTimer(8000);
+      return;
+    }
+    dragging = false;
+    if (dy < -36 || (dy < -14 && velocity < -0.35)) {
+      dismiss(true);
+    } else {
+      card.style.transition = "transform 0.36s cubic-bezier(0.34, 1.4, 0.64, 1), opacity 0.24s ease";
+      card.style.transform = "";
+      card.style.opacity = "";
+      armTimer(8000);
+    }
+  };
+  card.addEventListener("touchend", finishTouch, { passive: true });
+  card.addEventListener("touchcancel", finishTouch, { passive: true });
+
   card.querySelectorAll("[data-toast-open]").forEach((b) => {
     b.onclick = () => {
-      clearTimeout(timer);
-      dismiss();
+      dismiss(true);
       openAgentModal(ev.node, ev.pane, { initialMode: b.dataset.toastOpen });
     };
   });
   const closeBtn = card.querySelector("[data-toast-dismiss]");
-  if (closeBtn) closeBtn.onclick = () => { clearTimeout(timer); dismiss(); };
+  if (closeBtn) closeBtn.onclick = () => dismiss(true);
 
   stack.prepend(card);
   void card.offsetHeight;
