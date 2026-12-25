@@ -1386,6 +1386,12 @@ async function startPTY(node, pane, isRetry = false) {
   term.loadAddon(fit);
   const host = $("#m-xterm");
   term.open(host);
+  if (term.textarea) {
+    term.textarea.setAttribute("autocomplete", "off");
+    term.textarea.setAttribute("autocorrect", "off");
+    term.textarea.setAttribute("autocapitalize", "off");
+    term.textarea.setAttribute("spellcheck", "false");
+  }
   state.xterm = term;
   state.fitAddon = fit;
 
@@ -1424,7 +1430,8 @@ async function startPTY(node, pane, isRetry = false) {
     ws.onopen = () => {
       state.ptyRetries = 0;
       if ($("#m-upload-status")?.textContent === t("ptyReconnecting")) setUploadStatus("");
-      term.focus();
+      const isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      if (!isTouch) term.focus();
       ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
     };
 
@@ -1833,7 +1840,7 @@ document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
           } else if (state.xterm) {
             state.xterm.scrollToBottom();
           }
-          if (state.xterm) state.xterm.focus();
+          if (state.xterm && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) state.xterm.focus();
         } else {
           const el = $("#m-term-out");
           if (el) el.scrollTop = el.scrollHeight;
@@ -1858,7 +1865,7 @@ document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
         .replace(/\\u001b/g, "\x1b")
         .replace(/\\u0003/g, "\x03");
       state.termWS.send(JSON.stringify({ type: "in", data: seq }));
-      if (state.xterm) state.xterm.focus();
+      if (state.xterm && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) state.xterm.focus();
       return;
     }
     await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/keys`, {
@@ -1869,59 +1876,92 @@ document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
 });
 
 const promptInputEl = $("#m-prompt-input");
+let promptMirrorEl = null;
+let promptLastHeight = 38;
+
+function ensurePromptMirror() {
+  if (promptMirrorEl || !promptInputEl) return promptMirrorEl;
+  const m = document.createElement("div");
+  m.setAttribute("aria-hidden", "true");
+  m.style.cssText = "position:fixed;top:-9999px;left:-9999px;visibility:hidden;pointer-events:none;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;box-sizing:border-box;";
+  document.body.appendChild(m);
+  promptMirrorEl = m;
+  return m;
+}
+
+function syncMirrorStyles(el, m) {
+  const cs = getComputedStyle(el);
+  m.style.width = `${el.clientWidth}px`;
+  m.style.font = cs.font;
+  m.style.fontSize = cs.fontSize;
+  m.style.lineHeight = cs.lineHeight;
+  m.style.letterSpacing = cs.letterSpacing;
+  m.style.padding = cs.padding;
+  m.style.borderWidth = cs.borderWidth;
+  m.style.borderStyle = cs.borderStyle;
+}
+
+// Measure height using an off-screen mirror so the live <textarea> is NEVER collapsed or reflowed mid-typing,
+// preserving Android/iOS English & CJK IME composition and native tap-to-position cursor.
 function autoGrowPrompt() {
   if (!promptInputEl) return;
   const maxH = 132;
-  const prevH = promptInputEl.getBoundingClientRect().height || 38;
-  promptInputEl.style.transition = "none";
-  promptInputEl.style.height = "38px";
-  const measured = promptInputEl.scrollHeight;
-  const nextH = Math.max(38, Math.min(maxH, measured));
-  promptInputEl.style.overflowY = measured > maxH ? "auto" : "hidden";
-  if (Math.abs(nextH - prevH) < 1) {
-    promptInputEl.style.height = `${nextH}px`;
-    promptInputEl.style.transition = "";
-    return;
+  const minH = 38;
+  const m = ensurePromptMirror();
+  if (!m || promptInputEl.clientWidth <= 0) return;
+
+  syncMirrorStyles(promptInputEl, m);
+  const val = promptInputEl.value;
+  m.textContent = val ? (val.endsWith("\n") ? val + "\u200b" : val) : "\u200b";
+  const measured = Math.ceil(m.scrollHeight);
+  const nextH = Math.max(minH, Math.min(maxH, measured));
+  const wantOverflow = measured > maxH ? "auto" : "hidden";
+
+  if (promptInputEl.style.overflowY !== wantOverflow) {
+    promptInputEl.style.overflowY = wantOverflow;
   }
-  promptInputEl.style.height = `${prevH}px`;
-  void promptInputEl.offsetHeight;
-  promptInputEl.style.transition = "";
-  promptInputEl.style.height = `${nextH}px`;
+  if (Math.abs(nextH - promptLastHeight) >= 2) {
+    promptLastHeight = nextH;
+    promptInputEl.style.height = `${nextH}px`;
+    if (state.activeAgent && state.agentMode === "pty" && state.fitAddon && state.xterm) {
+      requestAnimationFrame(() => {
+        try { state.fitAddon.fit(); } catch {}
+      });
+    }
+  }
 }
 
+// Track caret accurately across soft-wrapped lines without ever fighting native tap cursor placement
 function keepCaretVisible(el) {
-  if (!el) return;
+  if (!el || el.scrollHeight <= el.clientHeight + 2) return;
+  const m = ensurePromptMirror();
+  if (!m || el.clientWidth <= 0) return;
   const pos = el.selectionStart ?? el.value.length;
-  const before = el.value.slice(0, pos);
-  const lineIndex = (before.match(/\n/g) || []).length;
-  const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
-  const caretY = lineIndex * lh + 8;
-  if (caretY < el.scrollTop) {
-    el.scrollTop = Math.max(0, caretY - lh);
-  } else if (caretY + lh > el.scrollTop + el.clientHeight) {
+  syncMirrorStyles(el, m);
+  m.textContent = el.value.slice(0, pos);
+  const marker = document.createElement("span");
+  marker.textContent = "\u200b";
+  m.appendChild(marker);
+  const lh = parseFloat(getComputedStyle(el).lineHeight) || 21;
+  const caretY = marker.offsetTop;
+  if (caretY < el.scrollTop + 4) {
+    el.scrollTop = Math.max(0, caretY - 6);
+  } else if (caretY + lh > el.scrollTop + el.clientHeight - 4) {
     el.scrollTop = caretY + lh - el.clientHeight + 8;
-  }
-  // Ensure xterm.js re-fits smoothly if textarea height changed while keyboard is open
-  if (state.activeAgent && state.agentMode === "pty" && state.fitAddon && state.xterm) {
-    requestAnimationFrame(() => {
-      try { state.fitAddon.fit(); } catch {}
-    });
   }
 }
 
 if (promptInputEl) {
-  promptInputEl.addEventListener("input", () => {
+  promptInputEl.addEventListener("input", (e) => {
+    autoGrowPrompt();
+    if (!e.isComposing) keepCaretVisible(promptInputEl);
+  });
+  promptInputEl.addEventListener("compositionend", () => {
     autoGrowPrompt();
     keepCaretVisible(promptInputEl);
   });
-  promptInputEl.addEventListener("keyup", () => keepCaretVisible(promptInputEl));
-  promptInputEl.addEventListener("click", () => keepCaretVisible(promptInputEl));
   promptInputEl.addEventListener("focus", () => {
-    autoGrowPrompt();
-    setTimeout(() => {
-      syncVisualViewport();
-      keepCaretVisible(promptInputEl);
-    }, 120);
+    setTimeout(() => syncVisualViewport(), 120);
   });
   promptInputEl.addEventListener("keydown", (e) => {
     // On desktop pointer devices: Enter submits, Shift+Enter inserts newline.
@@ -1948,7 +1988,7 @@ $("#m-prompt-form").onsubmit = async (e) => {
     if (state.agentMode === "pty") {
       if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
         state.termWS.send(JSON.stringify({ type: "in", data: "\r" }));
-        if (state.xterm) state.xterm.focus();
+        if (state.xterm && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) state.xterm.focus();
         return;
       }
       const { node, pane } = state.activeAgent;
@@ -1978,7 +2018,7 @@ $("#m-prompt-form").onsubmit = async (e) => {
       } else {
         state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
       }
-      if (state.xterm) state.xterm.focus();
+      if (state.xterm && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) state.xterm.focus();
       return;
     }
     // WS dropped (e.g. after mobile photo picker): deliver via HTTP immediately AND restore Live PTY

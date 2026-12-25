@@ -588,10 +588,20 @@ input:focus, textarea:focus, select:focus {
   scrollbar-width: none;
   -ms-overflow-style: none;
   overscroll-behavior: contain;
+  touch-action: manipulation;
+  user-select: text;
+  -webkit-user-select: text;
   font-size: 14px;
   border-radius: 14px;
   caret-color: var(--blue);
   transition: height 0.2s var(--spring), border-color 0.2s var(--spring), box-shadow 0.2s var(--spring);
+}
+@media (max-width: 720px) {
+  .prompt-bar textarea {
+    font-size: 16px;
+    line-height: 1.35;
+    padding: 8px 12px;
+  }
 }
 .prompt-bar textarea::-webkit-scrollbar {
   display: none;
