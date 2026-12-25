@@ -131,6 +131,26 @@ const I18N = {
     watchOffTitle: "Watch session (notify when done or waiting for input)",
     watchDoneToast: "Finished",
     watchBlockedToast: "Needs Input",
+    agentSearchPh: "Search sessions (name, agent, pane, cwd)...",
+    activeOnlyChip: "Active / Watched",
+    pinTitle: "Pin session to top",
+    unpinTitle: "Unpin session",
+    talkViewThreads: "Threads",
+    talkViewTimeline: "Timeline",
+    msgsCount: "msgs",
+    portsBtn: "Ports",
+    portsTitle: "Live Port Preview",
+    portsSub: "Proxy local dev servers over private mesh",
+    portsScanning: "Scanning listening ports...",
+    portsEmpty: "No local dev server ports detected. Enter a port number above to preview directly.",
+    portsOpen: "Open Tab",
+    portsInline: "Preview",
+    portsManualPh: "Port (e.g. 5173)",
+    copyOutOk: "Copied recent terminal output",
+    copyOutErr: "Copy failed: ",
+    snipBtnTitle: "Quick prompt snippets",
+    snipAdd: "+ Custom",
+    snipPrompt: "Enter a new quick prompt snippet:",
   },
   zh: {
     langBtn: "EN",
@@ -264,6 +284,26 @@ const I18N = {
     watchOffTitle: "盯住此会话（任务完工或卡确认时主动推送通知）",
     watchDoneToast: "任务已完成",
     watchBlockedToast: "等待确认",
+    agentSearchPh: "搜索会话（名称 / Agent / 路径 / pane）...",
+    activeOnlyChip: "仅看活跃/盯住",
+    pinTitle: "星标置顶",
+    unpinTitle: "取消置顶",
+    talkViewThreads: "对话线程",
+    talkViewTimeline: "时间线",
+    msgsCount: "条",
+    portsBtn: "端口",
+    portsTitle: "本地开发端口预览",
+    portsSub: "经由私有内网直连目标机 localhost 开发服务",
+    portsScanning: "正在扫描本地监听端口...",
+    portsEmpty: "暂未探测到开发端口，可直接在上方输入端口号预览。",
+    portsOpen: "新标签打开",
+    portsInline: "页内预览",
+    portsManualPh: "端口号（如 5173）",
+    copyOutOk: "已复制终端最近输出",
+    copyOutErr: "复制失败: ",
+    snipBtnTitle: "常用快捷短语",
+    snipAdd: "+ 自定义",
+    snipPrompt: "输入要保存的快捷指令短语：",
   },
 };
 
@@ -279,8 +319,17 @@ const state = {
   procs: {},
   expandedProcs: {},
   agentFilterNode: "all",
+  agentSearch: "",
+  activeOnly: false,
+  pinnedAgents: (() => {
+    try { return new Set(JSON.parse(localStorage.getItem("topos_pinned_agents") || "[]")); }
+    catch { return new Set(); }
+  })(),
   hideShell: localStorage.getItem("topos_hide_shell") !== "0",
   talkFilter: "all",
+  talkView: localStorage.getItem("topos_talk_view") || "threads",
+  expandedThreads: {},
+  snippetsOpen: false,
   memScope: "shared",
   memLocalNode: "",
   memQuery: "",
@@ -311,6 +360,21 @@ const SVG_BAT = `<svg class="ico-xs" viewBox="0 0 24 24"><rect x="2" y="7" width
 const SVG_BAT_CHG = `<svg class="ico-xs" viewBox="0 0 24 24"><path d="M5 18H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.19M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3.19"/><line x1="23" y1="13" x2="23" y2="11"/><polyline points="11 6 7 12 13 12 9 18"/></svg>`;
 const SVG_BELL = `<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
 const SVG_BELL_ON = `<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/><circle cx="18.5" cy="5.5" r="2.8" fill="currentColor" stroke="none"/></svg>`;
+const SVG_STAR = `<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+
+function groupPinKey(g) {
+  const a = g.primary;
+  return a.workspace_id ? `${a.node_name}|${a.workspace_id}` : `${a.node_name}|${a.pane_id}`;
+}
+function isGroupPinned(g) {
+  return state.pinnedAgents.has(groupPinKey(g));
+}
+function togglePinAgent(key) {
+  if (state.pinnedAgents.has(key)) state.pinnedAgents.delete(key);
+  else state.pinnedAgents.add(key);
+  try { localStorage.setItem("topos_pinned_agents", JSON.stringify(Array.from(state.pinnedAgents))); } catch {}
+  if (state.tab === "agents") render();
+}
 
 function isWatched(node, pane) {
   return state.watches.has(`${node}|${pane}`);
@@ -467,6 +531,9 @@ function applyStaticLang() {
   $("#m-prompt-input").placeholder = t("promptPh");
   $("#m-prompt-send").textContent = t("send");
   if ($("#m-img-btn")) $("#m-img-btn").title = t("uploadBtnTitle");
+  if ($("#m-snip-btn")) $("#m-snip-btn").title = t("snipBtnTitle");
+  if ($("#p-modal-close")) $("#p-modal-close").textContent = t("close");
+  if ($("#p-modal-refresh")) $("#p-modal-refresh").textContent = t("refresh");
   if ($("#new-ag-title")) $("#new-ag-title").textContent = t("newAgTitle");
   if ($("#new-ag-close")) $("#new-ag-close").textContent = t("close");
   if ($("#new-ag-label")) $("#new-ag-label").placeholder = t("newAgLabelPh");
@@ -634,7 +701,8 @@ function renderFleet() {
           </div>
           <div class="meta-line">${esc(n.hello.os)}/${esc(n.hello.arch)} · ${esc(n.hello.easytier_ip || "-")} · up ${fmtUptime(m.uptime_sec)}</div>
         </div>
-        <div style="display:flex;gap:6px;flex-shrink:0">
+        <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
+          ${n.online ? `<button class="btn btn-sm" data-ports="${esc(name)}">${t("portsBtn")}</button>` : ""}
           ${n.online ? `<button class="btn btn-sm" data-files="${esc(name)}">${t("filesBtn")}</button>` : ""}
           ${n.online ? `<button class="btn btn-sm" data-procs="${esc(name)}">${expProcs ? t("hideProcs") : t("procsBtn")}</button>` : ""}
           <button class="btn btn-sm" data-hist="${esc(name)}">${exp ? t("hideTrend") : t("showTrend")}</button>
@@ -759,8 +827,40 @@ function groupWorkspaces(agents) {
   return groups;
 }
 
-function renderAgents() {
-  const nodes = state.fleet.filter((n) => n.online && (n.hello.has_herdr || n.hello.has_tmux)).map((n) => n.hello.node_name);
+function renderAgentsGridHTML(groups) {
+  if (!groups.length) return `<div class="card muted">${t("noAgents")}</div>`;
+  return `<div class="grid">
+    ${groups.map((g) => {
+      const a = g.primary;
+      const cls = g.aggStatus === "working" ? "pill-green" : g.aggStatus === "blocked" ? "pill-amber" : "";
+      const name = agentDisplayName(a);
+      const sub = agentSubtitle(a);
+      const tabCount = g.tabs.length;
+      const watched = g.tabs.some((tb) => isWatched(tb.node_name, tb.pane_id));
+      const pKey = groupPinKey(g);
+      const pinned = state.pinnedAgents.has(pKey);
+      return `<div class="card agent-card ${pinned ? "pinned" : ""}" data-open-agent="${esc(a.node_name)}|${esc(a.pane_id)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <span class="pill pill-blue">${esc(a.node_name)}</span>
+            <span class="pill pill-purple">${esc(a.agent)}</span>
+            ${tabCount > 1 ? `<span class="pill">${tabCount} ${t("tabsSuffix")}</span>` : ""}
+          </div>
+          <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
+            <button type="button" class="btn btn-sm pin-btn ${pinned ? "pinned" : ""}" data-pin-agent="${esc(pKey)}" title="${esc(pinned ? t("unpinTitle") : t("pinTitle"))}">${SVG_STAR}</button>
+            <button type="button" class="btn btn-sm watch-btn ${watched ? "watching" : ""}" data-watch-agent="${esc(a.node_name)}|${esc(a.pane_id)}" title="${esc(watched ? t("watchOnTitle") : t("watchOffTitle"))}">${watched ? SVG_BELL_ON : SVG_BELL}</button>
+            <span class="pill ${cls}">${esc(g.aggStatus)}</span>
+          </div>
+        </div>
+        <div class="agent-title">${a.workspace_num ? `<span class="muted">#${a.workspace_num}</span> ` : ""}${esc(name)}</div>
+        ${sub ? `<div class="muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub)}</div>` : ""}
+        <div class="meta-line">${esc(a.pane_id)} · ${esc(a.cwd || "")}</div>
+      </div>`;
+    }).join("")}
+  </div>`;
+}
+
+function getFilteredAgentGroups() {
   let rawAgents = state.fleet.flatMap((n) => (n.online && n.agents ? n.agents : []));
   const allGroups = groupWorkspaces(rawAgents);
   let groups = state.agentFilterNode === "all"
@@ -772,41 +872,44 @@ function renderAgents() {
       groups = filtered;
     }
   }
+  if (state.activeOnly) {
+    groups = groups.filter((g) =>
+      g.aggStatus === "working" || g.aggStatus === "blocked" || g.tabs.some((tb) => isWatched(tb.node_name, tb.pane_id))
+    );
+  }
+  const q = state.agentSearch.trim().toLowerCase();
+  if (q) {
+    groups = groups.filter((g) => {
+      const hay = g.tabs.map((a) => `${a.node_name} ${a.workspace_label || ""} ${a.tab_label || ""} ${a.title || ""} ${a.agent || ""} ${a.pane_id || ""} ${a.cwd || ""}`).join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  // Pinned sessions always stay on top
+  groups.sort((x, y) => {
+    const px = isGroupPinned(x) ? 0 : 1;
+    const py = isGroupPinned(y) ? 0 : 1;
+    if (px !== py) return px - py;
+    return 0;
+  });
+  return { allGroups, groups };
+}
+
+function renderAgents() {
+  const nodes = state.fleet.filter((n) => n.online && (n.hello.has_herdr || n.hello.has_tmux)).map((n) => n.hello.node_name);
+  const { allGroups, groups } = getFilteredAgentGroups();
 
   return `
+    <div class="agent-search-row">
+      <input type="search" id="agent-search" value="${esc(state.agentSearch)}" placeholder="${esc(t("agentSearchPh"))}" autocomplete="off" spellcheck="false" />
+      ${nodes.length ? `<button class="btn btn-sm btn-primary" id="open-new-agent">${t("newSession")}</button>` : ""}
+    </div>
     <div class="toolbar">
       <button class="chip ${state.agentFilterNode === "all" ? "active" : ""}" data-af="all">${t("all")} (${allGroups.length})</button>
       ${nodes.map((nd) => `<button class="chip ${state.agentFilterNode === nd ? "active" : ""}" data-af="${esc(nd)}">${esc(nd)}</button>`).join("")}
+      <button class="chip ${state.activeOnly ? "active" : ""}" id="toggle-active-only">${t("activeOnlyChip")}</button>
       <button class="chip ${state.hideShell ? "active" : ""}" id="toggle-hide-shell">${t("hideShell")}</button>
-      ${nodes.length ? `<button class="btn btn-sm btn-primary" id="open-new-agent" style="margin-left:auto">${t("newSession")}</button>` : ""}
     </div>
-    ${groups.length === 0 ? `<div class="card muted">${t("noAgents")}</div>` : `
-    <div class="grid">
-      ${groups.map((g) => {
-        const a = g.primary;
-        const cls = g.aggStatus === "working" ? "pill-green" : g.aggStatus === "blocked" ? "pill-amber" : "";
-        const name = agentDisplayName(a);
-        const sub = agentSubtitle(a);
-        const tabCount = g.tabs.length;
-        const watched = g.tabs.some((tb) => isWatched(tb.node_name, tb.pane_id));
-        return `<div class="card agent-card" data-open-agent="${esc(a.node_name)}|${esc(a.pane_id)}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-              <span class="pill pill-blue">${esc(a.node_name)}</span>
-              <span class="pill pill-purple">${esc(a.agent)}</span>
-              ${tabCount > 1 ? `<span class="pill">${tabCount} ${t("tabsSuffix")}</span>` : ""}
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-              <button type="button" class="btn btn-sm watch-btn ${watched ? "watching" : ""}" data-watch-agent="${esc(a.node_name)}|${esc(a.pane_id)}" title="${esc(watched ? t("watchOnTitle") : t("watchOffTitle"))}">${watched ? SVG_BELL_ON : SVG_BELL}</button>
-              <span class="pill ${cls}">${esc(g.aggStatus)}</span>
-            </div>
-          </div>
-          <div class="agent-title">${a.workspace_num ? `<span class="muted">#${a.workspace_num}</span> ` : ""}${esc(name)}</div>
-          ${sub ? `<div class="muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub)}</div>` : ""}
-          <div class="meta-line">${esc(a.pane_id)} · ${esc(a.cwd || "")}</div>
-        </div>`;
-      }).join("")}
-    </div>`}
+    <div id="agents-grid-wrap">${renderAgentsGridHTML(groups)}</div>
   `;
 }
 
@@ -884,11 +987,112 @@ function buildTalkOptionsHTML() {
   }).join("");
 }
 
+function renderTalkReplyHTML(m) {
+  if (!m.reply) return "";
+  const txt = formatTalkReply(m.reply, m.to_agent);
+  if (/^Delivered to /i.test(txt) && !txt.includes("\n")) {
+    return `<div class="talk-ack">✓ ${esc(txt)}</div>`;
+  }
+  return `<div class="talk-reply">${esc(txt)}</div>`;
+}
+
+function buildTalkThreads(list) {
+  const byPair = new Map();
+  for (const m of list) {
+    const a = `${m.from_node}/${m.from_agent}`;
+    const b = `${m.to_node}/${m.to_agent}`;
+    const key = a.toLowerCase() < b.toLowerCase() ? `${a}↔${b}` : `${b}↔${a}`;
+    if (!byPair.has(key)) {
+      byPair.set(key, { key, left: a, right: b, msgs: [], latestAt: 0 });
+    }
+    const th = byPair.get(key);
+    th.msgs.push(m);
+    const ts = new Date(m.created_at).getTime() || 0;
+    if (ts > th.latestAt) th.latestAt = ts;
+  }
+  const threads = Array.from(byPair.values()).sort((x, y) => y.latestAt - x.latestAt);
+  for (const th of threads) {
+    th.msgs.sort((x, y) => (new Date(x.created_at).getTime() || 0) - (new Date(y.created_at).getTime() || 0));
+  }
+  return threads;
+}
+
 function renderTalkFeedHTML() {
   const pending = state.talks.filter((x) => x.status === "pending_approval");
   let list = state.talks;
   if (state.talkFilter === "pending") list = state.talks.filter((x) => x.status === "pending_approval");
   else if (state.talkFilter === "failed") list = state.talks.filter((x) => x.status === "failed" || x.status === "denied");
+
+  let bodyHTML = "";
+  if (list.length === 0) {
+    bodyHTML = `<div class="card muted">${t("noTalks")}</div>`;
+  } else if (state.talkView === "threads") {
+    const threads = buildTalkThreads(list);
+    bodyHTML = threads.map((th, idx) => {
+      const latest = th.msgs[th.msgs.length - 1];
+      const expanded = state.expandedThreads[th.key] !== undefined ? !!state.expandedThreads[th.key] : idx === 0;
+      const sc = latest.status === "done" ? "pill-green" : latest.status === "pending_approval" ? "pill-amber" : latest.status === "failed" || latest.status === "denied" ? "pill-red" : "pill-blue";
+      return `<div class="card thread-card">
+        <div class="thread-head" data-toggle-thread="${esc(th.key)}">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong>${esc(th.left)}</strong>
+              <span class="muted">↔</span>
+              <strong>${esc(th.right)}</strong>
+              <span class="pill">${th.msgs.length} ${t("msgsCount")}</span>
+            </div>
+            <div class="thread-preview">${esc((latest.content || "").replace(/\s+/g, " ").slice(0, 100))}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+            <span class="pill ${sc}">${esc(latest.status)}</span>
+            <span class="muted" style="font-size:11px">${expanded ? "▾" : "▸"}</span>
+          </div>
+        </div>
+        ${expanded ? `
+          <div class="thread-body">
+            ${th.msgs.map((m) => {
+              const sender = `${m.from_node}/${m.from_agent}`;
+              const side = sender === th.left ? "left" : "right";
+              const msc = m.status === "done" ? "pill-green" : m.status === "pending_approval" ? "pill-amber" : m.status === "failed" || m.status === "denied" ? "pill-red" : "pill-blue";
+              return `<div class="bubble-row ${side}">
+                <div class="bubble-meta">
+                  <strong>${esc(sender)}</strong>
+                  <span>→ ${esc(m.to_node)}/${esc(m.to_agent)}</span>
+                  <span>· ${new Date(m.created_at).toLocaleTimeString()}</span>
+                  <span class="pill ${msc}" style="padding:1px 6px;font-size:10px">${esc(m.status)}</span>
+                </div>
+                <div class="bubble-box">
+                  <div>${esc(m.content)}</div>
+                  ${renderTalkReplyHTML(m)}
+                </div>
+              </div>`;
+            }).join("")}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px">
+              <button class="btn btn-sm" data-open-agent="${esc(latest.to_node)}|${esc(latest.to_agent)}">${t("openTerm")} (${esc(latest.to_node)}/${esc(latest.to_agent)})</button>
+              ${latest.from_node !== "user" ? `<button class="btn btn-sm" data-open-agent="${esc(latest.from_node)}|${esc(latest.from_agent)}">${t("openTerm")} (${esc(latest.from_node)}/${esc(latest.from_agent)})</button>` : ""}
+            </div>
+          </div>` : ""}
+      </div>`;
+    }).join("");
+  } else {
+    bodyHTML = list.map((m) => {
+      const sc = m.status === "done" ? "pill-green" : m.status === "pending_approval" ? "pill-amber" : m.status === "failed" || m.status === "denied" ? "pill-red" : "pill-blue";
+      return `<div class="card talk-card">
+        <div class="card-head">
+          <div>
+            <strong>${esc(m.from_node)}/${esc(m.from_agent)}</strong> → <strong>${esc(m.to_node)}/${esc(m.to_agent)}</strong>
+            <div class="meta-line">room:${esc(m.room)} · hop ${m.hops}/${m.max_hops} · ${new Date(m.created_at).toLocaleString()}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+            <button class="btn btn-sm" data-open-agent="${esc(m.to_node)}|${esc(m.to_agent)}">${t("openTerm")}</button>
+            <span class="pill ${sc}">${esc(m.status)}</span>
+          </div>
+        </div>
+        <div>${esc(m.content)}</div>
+        ${renderTalkReplyHTML(m)}
+      </div>`;
+    }).join("");
+  }
 
   return `
     ${pending.length ? `
@@ -906,35 +1110,13 @@ function renderTalkFeedHTML() {
         `).join("")}
       </div>` : ""}
     <div class="toolbar" style="margin-bottom:10px">
+      <button class="chip ${state.talkView === "threads" ? "active" : ""}" data-tv="threads">${t("talkViewThreads")}</button>
+      <button class="chip ${state.talkView === "timeline" ? "active" : ""}" data-tv="timeline">${t("talkViewTimeline")}</button>
       <button class="chip ${state.talkFilter === "all" ? "active" : ""}" data-tf="all">${t("talkFilterAll")} (${state.talks.length})</button>
       <button class="chip ${state.talkFilter === "pending" ? "active" : ""}" data-tf="pending">${t("talkFilterPending")} (${pending.length})</button>
       <button class="chip ${state.talkFilter === "failed" ? "active" : ""}" data-tf="failed">${t("talkFilterFailed")} (${state.talks.filter((x) => x.status === "failed" || x.status === "denied").length})</button>
     </div>
-    ${list.length === 0 ? `<div class="card muted">${t("noTalks")}</div>` :
-      list.map((m) => {
-        const sc = m.status === "done" ? "pill-green" : m.status === "pending_approval" ? "pill-amber" : m.status === "failed" || m.status === "denied" ? "pill-red" : "pill-blue";
-        return `<div class="card talk-card">
-          <div class="card-head">
-            <div>
-              <strong>${esc(m.from_node)}/${esc(m.from_agent)}</strong> → <strong>${esc(m.to_node)}/${esc(m.to_agent)}</strong>
-              <div class="meta-line">room:${esc(m.room)} · hop ${m.hops}/${m.max_hops} · ${new Date(m.created_at).toLocaleString()}</div>
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-              <button class="btn btn-sm" data-open-agent="${esc(m.to_node)}|${esc(m.to_agent)}">${t("openTerm")}</button>
-              <span class="pill ${sc}">${esc(m.status)}</span>
-            </div>
-          </div>
-          <div>${esc(m.content)}</div>
-          ${(() => {
-            if (!m.reply) return "";
-            const txt = formatTalkReply(m.reply, m.to_agent);
-            if (/^Delivered to /i.test(txt) && !txt.includes("\n")) {
-              return `<div class="talk-ack">✓ ${esc(txt)}</div>`;
-            }
-            return `<div class="talk-reply">${esc(txt)}</div>`;
-          })()}
-        </div>`;
-      }).join("")}
+    ${bodyHTML}
   `;
 }
 
@@ -982,6 +1164,29 @@ function bindTalkFeedActions() {
       }
     };
   });
+  document.querySelectorAll("[data-tv]").forEach((btn) => {
+    btn.onclick = () => {
+      state.talkView = btn.dataset.tv;
+      localStorage.setItem("topos_talk_view", state.talkView);
+      const feed = $("#talk-feed");
+      if (feed) {
+        feed.innerHTML = renderTalkFeedHTML();
+        bindTalkFeedActions();
+      }
+    };
+  });
+  document.querySelectorAll("[data-toggle-thread]").forEach((el) => {
+    el.onclick = () => {
+      const k = el.dataset.toggleThread;
+      const cur = state.expandedThreads[k];
+      state.expandedThreads[k] = cur === undefined ? false : !cur;
+      const feed = $("#talk-feed");
+      if (feed) {
+        feed.innerHTML = renderTalkFeedHTML();
+        bindTalkFeedActions();
+      }
+    };
+  });
   document.querySelectorAll("#talk-feed [data-open-agent]").forEach((btn) => {
     btn.onclick = () => {
       const [node, pane] = btn.dataset.openAgent.split("|");
@@ -1013,6 +1218,10 @@ function bindEvents() {
       state.history[name] = res.points || [];
       render();
     };
+  });
+
+  document.querySelectorAll("[data-ports]").forEach((btn) => {
+    btn.onclick = () => openNodePortsModal(btn.dataset.ports);
   });
 
   document.querySelectorAll("[data-files]").forEach((btn) => {
@@ -1061,20 +1270,48 @@ function bindEvents() {
     showModal($("#new-agent-modal"));
   };
 
-  document.querySelectorAll("[data-watch-agent]").forEach((btn) => {
-    btn.onclick = (e) => {
-      e.stopPropagation();
-      const [node, pane] = btn.dataset.watchAgent.split("|");
-      toggleAgentWatch(node, pane);
-    };
-  });
+  const bindAgentCardButtons = () => {
+    document.querySelectorAll("[data-pin-agent]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        togglePinAgent(btn.dataset.pinAgent);
+      };
+    });
+    document.querySelectorAll("[data-watch-agent]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const [node, pane] = btn.dataset.watchAgent.split("|");
+        toggleAgentWatch(node, pane);
+      };
+    });
+    document.querySelectorAll("[data-open-agent]").forEach((card) => {
+      card.onclick = () => {
+        const [node, pane] = card.dataset.openAgent.split("|");
+        openAgentModal(node, pane);
+      };
+    });
+  };
 
-  document.querySelectorAll("[data-open-agent]").forEach((card) => {
-    card.onclick = () => {
-      const [node, pane] = card.dataset.openAgent.split("|");
-      openAgentModal(node, pane);
+  const agSearch = $("#agent-search");
+  if (agSearch) {
+    agSearch.oninput = () => {
+      state.agentSearch = agSearch.value;
+      const wrap = $("#agents-grid-wrap");
+      if (wrap) {
+        const { groups } = getFilteredAgentGroups();
+        wrap.innerHTML = renderAgentsGridHTML(groups);
+        bindAgentCardButtons();
+      }
     };
-  });
+  }
+
+  const activeOnlyBtn = $("#toggle-active-only");
+  if (activeOnlyBtn) activeOnlyBtn.onclick = () => {
+    state.activeOnly = !state.activeOnly;
+    render();
+  };
+
+  bindAgentCardButtons();
 
   document.querySelectorAll("[data-ms]").forEach((btn) => {
     btn.onclick = () => {
@@ -1310,6 +1547,7 @@ function setAgentMode(mode, note = "") {
   if ($("#m-art-wrap")) $("#m-art-wrap").classList.toggle("hidden", mode !== "art");
   if ($("#m-quick-keys")) $("#m-quick-keys").classList.toggle("hidden", mode === "art");
   if ($("#m-prompt-form")) $("#m-prompt-form").classList.toggle("hidden", mode === "art");
+  if (mode === "art" && $("#m-snip-bar")) $("#m-snip-bar").classList.add("hidden");
   if (mode === "art" && $("#m-upload-status")) $("#m-upload-status").classList.add("hidden");
   $("#m-snap-note").textContent = note;
 
@@ -1855,7 +2093,7 @@ $("#m-src-recent").onclick = () => {
   if (state.activeAgent && state.agentMode === "snap") startSnapPoll(state.activeAgent.node, state.activeAgent.pane);
 };
 
-document.querySelectorAll("#m-quick-keys button").forEach((btn) => {
+document.querySelectorAll("#m-quick-keys button[data-key], #m-quick-keys button[data-scroll]").forEach((btn) => {
   btn.onclick = async () => {
     if (!state.activeAgent) return;
     if (btn.dataset.scroll) {
@@ -2410,7 +2648,18 @@ async function renderPreviewStage() {
     dlBtn.textContent = t("artDownload");
   }
   const cpBtn = $("#pv-copy-path");
-  if (cpBtn) cpBtn.textContent = t("artCopyPath");
+  if (cpBtn) {
+    cpBtn.textContent = t("artCopyPath");
+    cpBtn.onclick = async () => {
+      const cur = previewState.entries[previewState.idx];
+      if (!cur) return;
+      try {
+        await navigator.clipboard.writeText(cur.path);
+        cpBtn.textContent = t("artCopied");
+        setTimeout(() => { if ($("#pv-copy-path")) $("#pv-copy-path").textContent = t("artCopyPath"); }, 1400);
+      } catch {}
+    };
+  }
 
   const nav = $("#pv-nav");
   if (previewState.entries.length > 1) {
@@ -2619,6 +2868,7 @@ function openArtifactsInto(container, opts) {
         ${ctx.uploadsDir ? `<button type="button" class="btn btn-sm" data-art-jump="uploads">${t("artUploads")}</button>` : ""}
         ${ctx.homeDir ? `<button type="button" class="btn btn-sm" data-art-jump="home">${t("artHome")}</button>` : ""}
         ${ctx.mode === "browse" && ctx.parentDir ? `<button type="button" class="btn btn-sm" data-art-jump="parent">↑ ..</button>` : ""}
+        <button type="button" class="btn btn-sm" data-art-ports="1">${t("portsBtn")}</button>
         <button type="button" class="btn btn-sm" data-art-refresh="1" style="margin-left:auto">${t("refresh")}</button>
       </div>
       ${inSession ? `
@@ -2705,6 +2955,8 @@ function openArtifactsInto(container, opts) {
         fetchFiles();
       };
     });
+    const portsBtn = container.querySelector("[data-art-ports]");
+    if (portsBtn) portsBtn.onclick = () => openNodePortsModal(ctx.node);
     const refBtn = container.querySelector("[data-art-refresh]");
     if (refBtn) refBtn.onclick = () => fetchFiles();
     const pForm = container.querySelector("[data-art-path-form]");
@@ -2784,6 +3036,203 @@ function openNodeFilesModal(node) {
 }
 
 $("#f-modal-close").onclick = () => hideModal($("#files-modal"));
+
+// --- Copy Recent Output + Quick Prompt Snippets ---
+const DEFAULT_SNIPPETS = {
+  en: ["Continue", "Run tests and fix any failures", "Summarize what changed", "git status", "Commit and push"],
+  zh: ["继续", "跑一遍测试，有报错直接修", "总结一下刚才改了什么", "看看 git status", "检查没问题就提交推送"],
+};
+function loadCustomSnippets() {
+  try {
+    const arr = JSON.parse(localStorage.getItem("topos_custom_snippets") || "[]");
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === "string" && x.trim()) : [];
+  } catch { return []; }
+}
+function saveCustomSnippets(arr) {
+  try { localStorage.setItem("topos_custom_snippets", JSON.stringify(arr)); } catch {}
+}
+function renderSnippetsBar() {
+  const bar = $("#m-snip-bar");
+  if (!bar) return;
+  const defs = DEFAULT_SNIPPETS[state.lang] || DEFAULT_SNIPPETS.en;
+  const custom = loadCustomSnippets();
+  bar.innerHTML = [
+    ...defs.map((s) => `<button type="button" class="snip-chip" data-snip-val="${esc(s)}">${esc(s)}</button>`),
+    ...custom.map((s, idx) => `<span class="snip-chip" data-snip-val="${esc(s)}"><span>${esc(s)}</span><span class="snip-del" data-snip-del="${idx}" title="Remove">×</span></span>`),
+    `<button type="button" class="snip-chip add" id="m-snip-add">${t("snipAdd")}</button>`,
+  ].join("");
+
+  bar.querySelectorAll("[data-snip-val]").forEach((el) => {
+    el.onclick = (e) => {
+      if (e.target?.dataset?.snipDel !== undefined) return;
+      const val = el.dataset.snipVal || "";
+      const inp = $("#m-prompt-input");
+      if (!inp || !val) return;
+      const cur = inp.value;
+      inp.value = cur && !cur.endsWith("\n") && !cur.endsWith(" ") ? `${cur} ${val}` : `${cur}${val}`;
+      autoGrowPrompt();
+      inp.focus();
+      keepCaretVisible(inp);
+    };
+  });
+  bar.querySelectorAll("[data-snip-del]").forEach((del) => {
+    del.onclick = (e) => {
+      e.stopPropagation();
+      const idx = Number(del.dataset.snipDel);
+      const list = loadCustomSnippets();
+      list.splice(idx, 1);
+      saveCustomSnippets(list);
+      renderSnippetsBar();
+    };
+  });
+  const addBtn = $("#m-snip-add");
+  if (addBtn) addBtn.onclick = () => {
+    const text = window.prompt(t("snipPrompt"));
+    if (text && text.trim()) {
+      const list = loadCustomSnippets();
+      list.push(text.trim());
+      saveCustomSnippets(list);
+      renderSnippetsBar();
+    }
+  };
+}
+
+const snipBtn = $("#m-snip-btn");
+if (snipBtn) snipBtn.onclick = () => {
+  state.snippetsOpen = !state.snippetsOpen;
+  const bar = $("#m-snip-bar");
+  if (!bar) return;
+  if (state.snippetsOpen) {
+    renderSnippetsBar();
+    bar.classList.remove("hidden");
+  } else {
+    bar.classList.add("hidden");
+  }
+  if (state.activeAgent && state.agentMode === "pty" && state.fitAddon && state.xterm) {
+    requestAnimationFrame(() => { try { state.fitAddon.fit(); } catch {} });
+  }
+};
+
+const copyOutBtn = $("#m-copy-out");
+if (copyOutBtn) copyOutBtn.onclick = async () => {
+  if (!state.activeAgent) return;
+  const { node, pane } = state.activeAgent;
+  try {
+    const res = await api(`/api/agents/${encodeURIComponent(node)}/read`, {
+      method: "POST",
+      body: JSON.stringify({ target: pane, lines: 140, source: "visible", format: "text" }),
+    });
+    const clean = String(res.output || "")
+      .replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+      .trim();
+    if (!clean) throw new Error("empty");
+    await navigator.clipboard.writeText(clean);
+    setUploadStatus(t("copyOutOk"), false);
+    setTimeout(() => { if ($("#m-upload-status")?.textContent === t("copyOutOk")) setUploadStatus(""); }, 2000);
+  } catch (e) {
+    setUploadStatus(t("copyOutErr") + (e.message || ""), true);
+    setTimeout(() => setUploadStatus(""), 2500);
+  }
+};
+
+// --- Live Local Dev Server Port Preview ---
+let activePortsNode = "";
+
+function openPortInlinePreview(node, port) {
+  const url = `/preview/${encodeURIComponent(node)}/${encodeURIComponent(port)}/`;
+  previewState.node = node;
+  previewState.entries = [];
+  previewState.idx = 0;
+  stopPreviewMedia();
+  $("#pv-title").textContent = `${node} · localhost:${port}`;
+  $("#pv-sub").textContent = url;
+  const dlBtn = $("#pv-download");
+  if (dlBtn) {
+    dlBtn.href = url;
+    dlBtn.removeAttribute("download");
+    dlBtn.textContent = t("portsOpen");
+  }
+  const cpBtn = $("#pv-copy-path");
+  if (cpBtn) {
+    cpBtn.textContent = t("artCopyPath");
+    cpBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(location.origin + url);
+        cpBtn.textContent = t("artCopied");
+        setTimeout(() => { cpBtn.textContent = t("artCopyPath"); }, 1400);
+      } catch {}
+    };
+  }
+  $("#pv-nav")?.classList.add("hidden");
+  $("#pv-stage").innerHTML = `<iframe class="pv-iframe" src="${esc(url)}"></iframe>`;
+  showModal($("#preview-modal"));
+}
+
+async function loadNodePorts(node) {
+  const wrap = $("#p-ports-wrap");
+  if (!wrap || !node) return;
+  wrap.innerHTML = `
+    <form class="art-path-form" id="p-manual-form">
+      <input type="number" min="1" max="65535" class="art-path-input" id="p-manual-port" placeholder="${esc(t("portsManualPh"))}" />
+      <button type="submit" class="btn btn-sm btn-primary">${t("portsOpen")}</button>
+    </form>
+    <div class="art-scroll"><div class="art-empty">${t("portsScanning")}</div></div>
+  `;
+  const bindManual = () => {
+    const f = $("#p-manual-form");
+    if (f) f.onsubmit = (e) => {
+      e.preventDefault();
+      const port = Number($("#p-manual-port")?.value);
+      if (port >= 1 && port <= 65535) {
+        window.open(`/preview/${encodeURIComponent(node)}/${port}/`, "_blank", "noopener");
+      }
+    };
+  };
+  bindManual();
+
+  try {
+    const res = await api(`/api/nodes/${encodeURIComponent(node)}/ports`);
+    const ports = res.ports || [];
+    const scroll = wrap.querySelector(".art-scroll");
+    if (!scroll) return;
+    if (!ports.length) {
+      scroll.innerHTML = `<div class="art-empty">${t("portsEmpty")}</div>`;
+      return;
+    }
+    scroll.innerHTML = `<div class="port-list">
+      ${ports.map((p) => {
+        const url = `/preview/${encodeURIComponent(node)}/${p.port}/`;
+        return `<div class="port-row">
+          <div style="min-width:0">
+            <div class="port-badge">:${p.port}</div>
+            <div class="port-meta">${esc(p.process || "tcp")}${p.pid ? ` · pid ${p.pid}` : ""}${p.addr ? ` · ${esc(p.addr)}` : ""}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button type="button" class="btn btn-sm" data-port-inline="${p.port}">${t("portsInline")}</button>
+            <a class="btn btn-sm btn-primary" href="${esc(url)}" target="_blank" rel="noopener">${t("portsOpen")}</a>
+          </div>
+        </div>`;
+      }).join("")}
+    </div>`;
+    scroll.querySelectorAll("[data-port-inline]").forEach((btn) => {
+      btn.onclick = () => openPortInlinePreview(node, Number(btn.dataset.portInline));
+    });
+  } catch (e) {
+    const scroll = wrap.querySelector(".art-scroll");
+    if (scroll) scroll.innerHTML = `<div class="art-empty" style="color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+
+function openNodePortsModal(node) {
+  activePortsNode = node;
+  $("#p-modal-title").textContent = `${node} · ${t("portsTitle")}`;
+  $("#p-modal-sub").textContent = t("portsSub");
+  showModal($("#ports-modal"));
+  loadNodePorts(node);
+}
+
+$("#p-modal-close").onclick = () => hideModal($("#ports-modal"));
+$("#p-modal-refresh").onclick = () => activePortsNode && loadNodePorts(activePortsNode);
 
 async function bootstrap() {
   if ("serviceWorker" in navigator) {

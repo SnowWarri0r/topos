@@ -245,6 +245,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/talk", s.withAuth(s.handleTalkList))
 	mux.HandleFunc("/api/talk/send", s.withAuth(s.handleTalkSend))
 	mux.HandleFunc("/api/talk/", s.withAuth(s.handleTalkAction))
+	mux.HandleFunc("/preview/", s.withAuth(s.handlePortPreview))
 
 	// Embedded Web PWA
 	distFS, err := fs.Sub(embeddedUI, "dist")
@@ -764,6 +765,10 @@ func (s *Server) handleNodeSub(w http.ResponseWriter, r *http.Request) {
 		s.handleNodeFileServe(w, r, parts[0])
 		return
 	}
+	if len(parts) == 2 && parts[1] == "ports" {
+		s.handleNodePorts(w, r, parts[0])
+		return
+	}
 	writeJSON(w, 404, map[string]string{"error": "not found"})
 }
 
@@ -1105,11 +1110,14 @@ func (s *Server) handleTalkSend(w http.ResponseWriter, r *http.Request) {
 		msg.Status = "pending_approval"
 		_ = s.db.UpsertTalkMessage(msg)
 		s.broadcastSSE("talk")
-		s.alerter.Send(
+		s.alerter.SendRich(
 			"talk:"+msg.ID,
 			fmt.Sprintf("[Topos Approval] %s -> %s", msg.FromNode, msg.ToNode),
 			fmt.Sprintf("%s/%s wants to message %s/%s:\n%s", msg.FromNode, msg.FromAgent, msg.ToNode, msg.ToAgent, msg.Content),
 			"high", "lock",
+			s.alerter.TalkDeepLink(),
+			s.alerter.TalkApprovalActions(msg.ID),
+			true,
 		)
 		writeJSON(w, 202, map[string]any{"message": msg})
 		return

@@ -471,6 +471,34 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 		b, _ := json.Marshal(resp)
 		return b, nil
 
+	case "net.ports":
+		b, _ := json.Marshal(proto.PortListResp{
+			Ports: []proto.ListeningPort{
+				{Port: 5173, PID: 4120, Process: "vite", Addr: "127.0.0.1"},
+				{Port: 3000, PID: 5210, Process: "node", Addr: "127.0.0.1"},
+			},
+		})
+		return b, nil
+
+	case "net.http_proxy":
+		var req proto.HTTPProxyReq
+		_ = json.Unmarshal(rawIn, &req)
+		html := demoArtifactHTML
+		if req.Path == "/hello.js" {
+			b, _ := json.Marshal(proto.HTTPProxyResp{
+				Status:  200,
+				Headers: map[string]string{"Content-Type": "application/javascript"},
+				BodyB64: base64.StdEncoding.EncodeToString([]byte(`import "/src/mod.js"; console.log("ok");`)),
+			})
+			return b, nil
+		}
+		b, _ := json.Marshal(proto.HTTPProxyResp{
+			Status:  200,
+			Headers: map[string]string{"Content-Type": "text/html; charset=utf-8"},
+			BodyB64: base64.StdEncoding.EncodeToString([]byte(html)),
+		})
+		return b, nil
+
 	case "fs.agent_artifacts":
 		var req proto.AgentArtifactsReq
 		_ = json.Unmarshal(rawIn, &req)

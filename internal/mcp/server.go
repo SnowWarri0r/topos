@@ -158,7 +158,7 @@ func (s *Server) handle(req rpcReq) rpcResp {
 			Result: map[string]any{
 				"protocolVersion": negotiateProtocolVersion(req.Params),
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "topos", "version": "0.3.0"},
+				"serverInfo":      map[string]any{"name": "topos", "version": "0.4.0"},
 				"instructions":    instructions,
 			},
 		}

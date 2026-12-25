@@ -1251,3 +1251,183 @@ input:focus, textarea:focus, select:focus {
   color: var(--green);
   opacity: 0.85;
 }
+
+/* --- Agents Search & Pin Star --- */
+.agent-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.agent-search-row input {
+  flex: 1;
+  min-width: 0;
+  border-radius: 12px;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.agent-card.pinned {
+  border-color: rgba(251, 191, 36, 0.36);
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.05), transparent 55%), var(--surface);
+}
+.pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 7px;
+  color: var(--muted);
+}
+.pin-btn svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pin-btn.pinned {
+  color: var(--amber);
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.12);
+}
+.pin-btn.pinned svg {
+  fill: rgba(251, 191, 36, 0.35);
+}
+
+/* --- Quick Prompt Snippets Bar --- */
+.snip-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: #0d111a;
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.snip-bar::-webkit-scrollbar { display: none; }
+.snip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 0.16s var(--spring), border-color 0.18s;
+}
+.snip-chip:hover { border-color: rgba(96, 165, 250, 0.5); }
+.snip-chip:active { transform: scale(0.95); }
+.snip-chip.add {
+  color: var(--blue);
+  border-style: dashed;
+  border-color: rgba(96, 165, 250, 0.45);
+}
+.snip-del {
+  font-size: 13px;
+  line-height: 1;
+  color: var(--muted);
+  margin-left: 2px;
+  padding: 0 2px;
+}
+.snip-del:hover { color: var(--red); }
+
+/* --- Threaded Talk Conversation Bubbles --- */
+.thread-card {
+  margin-bottom: 10px;
+  padding: 0;
+  overflow: hidden;
+}
+.thread-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.015);
+}
+.thread-head:hover { background: rgba(255, 255, 255, 0.035); }
+.thread-preview {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  background: #0a0d14;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bubble-row {
+  display: flex;
+  flex-direction: column;
+  max-width: 92%;
+}
+.bubble-row.left { align-self: flex-start; }
+.bubble-row.right { align-self: flex-end; align-items: flex-end; }
+.bubble-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+  margin-bottom: 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bubble-box {
+  padding: 9px 12px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  max-width: 100%;
+}
+.bubble-row.right .bubble-box {
+  background: rgba(96, 165, 250, 0.13);
+  border-color: rgba(96, 165, 250, 0.34);
+}
+
+/* --- Live Port Preview List --- */
+.port-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.port-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.port-badge {
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--blue);
+}
+.port-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+}

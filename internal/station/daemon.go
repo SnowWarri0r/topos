@@ -56,7 +56,7 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 		cfg.Interval = 3 * time.Second
 	}
 	if cfg.Version == "" {
-		cfg.Version = "0.3.0"
+		cfg.Version = "0.4.0"
 	}
 	mode := strings.ToLower(strings.TrimSpace(cfg.Backend))
 	if mode == "" {
@@ -315,6 +315,13 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 		var p proto.AgentArtifactsReq
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			result, err = d.collectAgentArtifacts(ctx, p)
+		}
+	case "net.ports":
+		result = discoverListeningPorts(ctx)
+	case "net.http_proxy":
+		var p proto.HTTPProxyReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			result, err = proxyLocalHTTP(ctx, p)
 		}
 	case "memory.list_local":
 		var p struct {

@@ -74,9 +74,9 @@ go run ./cmd/topos --demo
   - 实时采集 CPU、负载、内存/Swap、全盘余量（Windows/macOS/Linux 多分区自动识别与 TB 换算）、实时网速、EasyTier peer 延迟、macOS 电池与内存压力、Windows/Linux NVIDIA GPU（`nvidia-smi` 利用率 / 显存 / 温度 / 功耗）。
   - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线（支持 `1h / 6h / 24h / 7d` 切换 + GPU 利用率/温度曲线）、按需查看 **Top 5 CPU / 内存 / 显存占用进程**，支持磁盘告急 / GPU 高温 / Agent 等待确认 / 跨机审批推送到 [ntfy](https://ntfy.sh/)。
 - **零侵入桥接 Herdr 与 `tmux` + 全平台实时 PTY + 会话级产物预览**
-  - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），同 Workspace 多 Tab 自动合并卡片并提供弹窗内 **Tab 切换栏**、**隐藏纯 Shell** 开关与**手机端 `+ 新建` 远程拉起会话**，自动识别 `claude` / `codex` / `agy`（Antigravity CLI）/ `opencode` / `aider` / `gemini` 等编程 Agent。
-  - **macOS / Linux / Windows 三端原生实时 PTY**：Windows 通过原生 `herdr terminal session control` NDJSON 桥接实现无 ConPTY 顽疾的真·实时交互与滚屏；移动端内置多行自适应输入框（光标追踪 + 括号粘贴）、滑动毛玻璃导航与 iOS 弹簧抽屉动画、首屏 `Tab / Esc / Ctrl+C / Alt+M / Shift+Tab / Ctrl+Enter / End` 快捷键，以及多图直传目标机 `~/.topos/uploads/`。
-  - **按会话严格隔离的产物预览（Artifacts Preview）**：终端顶栏一键切到「产物」（后台 Live PTY 保持不断连），按 Agent 与 `session_id` 精准隔离（`agy` 脑区与 `scratch/`、`claude` / `codex` 尾部日志解析、通用终端回溯与项目目录快捷芯片，即使多个 Agent 同在 `~` 启动也互不串场）。内置全屏 Lightbox 预览器，支持图片缩放与滑动切图、**HTTP `206` 分片流式视频/音频拖拽播放**、Markdown 渲染、沙箱 HTML 预览（`CSP sandbox`）、PDF 与一键复制路径/下载。
+  - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），同 Workspace 多 Tab 自动合并卡片，内置 **会话搜索、星标置顶、仅看活跃/盯住筛选**、弹窗内 **Tab 切换栏**、**隐藏纯 Shell** 开关与**手机端 `+ 新建` 远程拉起会话**。
+  - **macOS / Linux / Windows 三端原生实时 PTY + 手机快捷效率栏**：Windows 通过原生 `herdr terminal session control` NDJSON 桥接实现真·实时交互与滚屏；移动端内置离屏镜像测高的多行自适应输入框（不打断英文/中文 IME 组字与原生点选光标）、**常用快捷短语抽屉**、**一键复制终端最近输出**、首屏 `Tab / Esc / Ctrl+C / Alt+M / Shift+Tab / Ctrl+Enter / End` 快捷键，以及多图直传目标机 `~/.topos/uploads/`。
+  - **按会话严格隔离的产物预览 + 本地开发端口一键手机直连预览**：终端顶栏一键切到「产物」（后台 Live PTY 不断连），按 `agy` / `claude` / `codex` 会话严格隔离并支持 HTTP `206` 分片流式视频拖拽播放；同时支持自动扫描目标机 `localhost:5173/3000/8080` 等本地开发端口并通过 `/preview/{node}/{port}/` 内网反代预览（自动重写 HTML/JS/CSS 根路径，Vite / 前端原型手机免配置直开）。
   - **Agent 完工 / 卡确认主动推送（Watch）**：点亮任意会话卡片或终端顶栏铃铛即可盯住任务；内置 6 秒防抖避免工具调用闪烁误报，完工或卡确认时自动抓取终端尾部摘要推送到 [ntfy](https://ntfy.sh/)（附带直达终端与直达产物的深链按钮），同时向已打开的网页推送顶部毛玻璃悬浮通知条。
 - **显式 Opt-In 三层记忆隔离与共享（FTS5 全文检索 + 冲突保护）**
   - **绝不扫描或上传**设备原有的 `~/.claude/projects/.../memory/`。
@@ -87,7 +87,7 @@ go run ./cmd/topos --demo
     - `shared/`：显式全设备与手机端共享。
 - **带安全阀的跨机 Agent 互聊（`toposd mcp`）**
   - 内置 stdio MCP Server，提供 7 个带标准 `readOnlyHint` 注解的工具（`topos_fleet_status`、`topos_agent_read`、`topos_ask_agent`、`topos_talk_history`、`topos_memory_search`、`topos_memory_write`、`topos_memory_delete`），支持纯文本历史读取、紧凑设备摘要、项目级记忆过滤与异步派单回查。
-  - 自带 **服务端自动防死循环熔断**（90 秒内连续乒乓默认最多 8 跳触发 `429`，正常间隔干活或人工介入自动重置）与**受保护节点人工审批闸门**（`--approval-nodes work-laptop`，跨机请求会先挂起并推手机，点击「批准」才放行）。
+  - 自带 **服务端自动防死循环熔断**（90 秒内连续乒乓默认最多 8 跳触发 `429`，正常间隔干活或人工介入自动重置）、**互聊页对话线程气泡视图** 与 **受保护节点人工审批闸门**（`--approval-nodes work-laptop`，跨机请求会先挂起并推手机，支持 ntfy 通知栏一键 **Approve / Deny**）。
 
 ## 编译与部署
 

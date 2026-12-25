@@ -67,6 +67,22 @@ func (a *Alerter) AgentActions(node, pane string) string {
 	return fmt.Sprintf("view, Terminal, %s; view, Artifacts, %s", termURL, artURL)
 }
 
+func (a *Alerter) TalkDeepLink() string {
+	if a.cfg.UIURL == "" {
+		return ""
+	}
+	return a.cfg.UIURL + "/talk"
+}
+
+func (a *Alerter) TalkApprovalActions(talkID string) string {
+	if a.cfg.UIURL == "" || talkID == "" {
+		return ""
+	}
+	approveURL := fmt.Sprintf("%s/api/talk/%s/approve", a.cfg.UIURL, url.PathEscape(talkID))
+	denyURL := fmt.Sprintf("%s/api/talk/%s/deny", a.cfg.UIURL, url.PathEscape(talkID))
+	return fmt.Sprintf("http, Approve, %s, method=POST, clear=true; http, Deny, %s, method=POST, clear=true", approveURL, denyURL)
+}
+
 func (a *Alerter) Send(key, title, body, priority, tags string) {
 	a.SendRich(key, title, body, priority, tags, "", "", false)
 }

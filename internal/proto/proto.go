@@ -321,3 +321,29 @@ type AgentWatch struct {
 	PaneID    string    `json:"pane_id"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+type ListeningPort struct {
+	Port    int    `json:"port"`
+	PID     int32  `json:"pid,omitempty"`
+	Process string `json:"process,omitempty"`
+	Addr    string `json:"addr,omitempty"`
+}
+
+type PortListResp struct {
+	Ports []ListeningPort `json:"ports"`
+}
+
+type HTTPProxyReq struct {
+	Port    int               `json:"port"`
+	Method  string            `json:"method"`
+	Path    string            `json:"path"`
+	Query   string            `json:"query,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	BodyB64 string            `json:"body_b64,omitempty"`
+}
+
+type HTTPProxyResp struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers,omitempty"`
+	BodyB64 string            `json:"body_b64,omitempty"`
+}
