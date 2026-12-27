@@ -419,3 +419,21 @@ type AlertPolicy struct {
 	NodeOverrides map[string]NodeAlertOverride `json:"node_overrides,omitempty"`
 	WoLTargets    map[string]WoLTarget         `json:"wol_targets,omitempty"`
 }
+
+type TokenBucket struct {
+	NodeName     string `json:"node_name,omitempty"`
+	Date         string `json:"date"`  // YYYY-MM-DD (local date)
+	Agent        string `json:"agent"` // claude | codex | agy
+	Model        string `json:"model"`
+	InputTokens  int64  `json:"input_tokens"`
+	CacheRead    int64  `json:"cache_read"`
+	CacheWrite   int64  `json:"cache_write"`
+	OutputTokens int64  `json:"output_tokens"`
+	Requests     int64  `json:"requests"`
+}
+
+type TokenUsageReport struct {
+	NodeName  string        `json:"node_name"`
+	UpdatedAt int64         `json:"updated_at"`
+	Buckets   []TokenBucket `json:"buckets"`
+}

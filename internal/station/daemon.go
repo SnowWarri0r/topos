@@ -43,6 +43,7 @@ type Daemon struct {
 	useHerdr    bool
 	useTmux     bool
 	memStore        *memory.Store
+	tokenTracker    *TokenTracker
 	ptyMu           sync.Mutex
 	ptySessions     map[string]*ptySession
 	wsProxyMu       sync.Mutex
@@ -58,7 +59,7 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 		cfg.Interval = 3 * time.Second
 	}
 	if cfg.Version == "" {
-		cfg.Version = "0.5.0"
+		cfg.Version = "0.6.0"
 	}
 	mode := strings.ToLower(strings.TrimSpace(cfg.Backend))
 	if mode == "" {
@@ -78,6 +79,7 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 		useHerdr:    (mode == "auto" || mode == "herdr") && hb.Available(),
 		useTmux:     (mode == "auto" || mode == "tmux") && tb.Available(),
 		memStore:        ms,
+		tokenTracker:    NewTokenTracker(cfg.NodeName, ""),
 		ptySessions:     make(map[string]*ptySession),
 		wsProxySessions: make(map[string]*wsProxySession),
 	}, nil
@@ -186,6 +188,34 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 					cancel()
 					return
 				}
+			}
+		}
+	}()
+
+	// Periodically push incremental LLM token usage report (every 60s)
+	go func() {
+		select {
+		case <-sctx.Done():
+			return
+		case <-time.After(3 * time.Second):
+		}
+		pushTokens := func() {
+			if d.tokenTracker == nil {
+				return
+			}
+			rep := d.tokenTracker.Collect(true)
+			raw, _ := json.Marshal(rep)
+			_ = sendJSON(proto.WSMessage{Type: "token_usage", Payload: raw})
+		}
+		pushTokens()
+		ticker := time.NewTicker(60 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-ticker.C:
+				pushTokens()
 			}
 		}
 	}()
@@ -321,6 +351,12 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 		}
 	case "node.top_procs":
 		result = metrics.CollectTopProcs(ctx, 5)
+	case "node.token_usage":
+		if d.tokenTracker != nil {
+			result = d.tokenTracker.Collect(true)
+		} else {
+			result = proto.TokenUsageReport{NodeName: d.cfg.NodeName}
+		}
 	case "fs.list":
 		var p proto.FileListReq
 		if err = json.Unmarshal(req.Payload, &p); err == nil {

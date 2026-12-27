@@ -252,6 +252,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/prefs", s.withAuth(s.handleUIPrefs))
 	mux.HandleFunc("/api/settings/alerts", s.withAuth(s.handleAlertSettings))
 	mux.HandleFunc("/api/transfer/file", s.withAuth(s.handleFileTransfer))
+	mux.HandleFunc("/api/usage", s.withAuth(s.handleTokenUsage))
 	mux.HandleFunc("/preview/", s.withAuth(s.handlePortPreview))
 
 	// Embedded Web PWA
@@ -487,6 +488,19 @@ func (s *Server) handleStationWS(w http.ResponseWriter, r *http.Request) {
 			var wc proto.WSProxyClose
 			if json.Unmarshal(msg.Payload, &wc) == nil {
 				s.routeWSProxyMsg(wc.SessionID, msg)
+			}
+
+		case "token_usage":
+			var rep proto.TokenUsageReport
+			if json.Unmarshal(msg.Payload, &rep) == nil {
+				node := rep.NodeName
+				if node == "" {
+					node = sc.name
+				}
+				if node != "" {
+					_ = s.db.ReplaceNodeTokenUsage(node, rep.Buckets)
+					s.broadcastSSE("usage")
+				}
 			}
 
 		case "ping":

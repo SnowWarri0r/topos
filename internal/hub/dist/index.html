@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <title>Topos · Mesh Control</title>
   <link rel="stylesheet" href="/vendor/xterm.css" />
-  <link rel="stylesheet" href="/app.css?v=34" />
+  <link rel="stylesheet" href="/app.css?v=35" />
 </head>
 <body>
   <div id="app">
@@ -24,6 +24,7 @@
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end">
         <div class="top-stats" id="top-stats"></div>
+        <button class="btn btn-sm" id="usage-btn" title="Multi-node LLM token usage" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px"><svg class="ico-xs" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span id="usage-btn-lbl">Tokens</span></button>
         <button class="btn btn-sm" id="settings-btn" title="Alert rules & Quiet Hours" style="display:inline-flex;align-items:center;padding:4px 8px"><svg class="ico-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         <button class="btn btn-sm" id="lang-toggle" title="Switch language">中文</button>
       </div>
@@ -236,6 +237,24 @@
     </div>
   </div>
 
+  <!-- Multi-Node LLM Token Usage Drawer -->
+  <div id="usage-modal" class="modal hidden">
+    <div class="modal-sheet" style="max-width:740px;height:86%">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="modal-head">
+        <div style="min-width:0">
+          <div class="modal-title" id="u-modal-title">Token Usage</div>
+          <div class="modal-sub" id="u-modal-sub">Aggregated locally across Claude Code, Codex &amp; Antigravity CLI</div>
+        </div>
+        <div class="modal-head-actions">
+          <button class="btn btn-sm" id="u-modal-refresh">Refresh</button>
+          <button class="btn btn-sm" id="u-modal-close">Close</button>
+        </div>
+      </div>
+      <div class="art-scroll" id="u-modal-body"></div>
+    </div>
+  </div>
+
   <!-- Auth Modal -->
   <div id="auth-modal" class="modal hidden">
     <div class="auth-card">
@@ -252,6 +271,6 @@
 
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/addon-fit.js"></script>
-  <script src="/app.js?v=34" type="module"></script>
+  <script src="/app.js?v=35" type="module"></script>
 </body>
 </html>

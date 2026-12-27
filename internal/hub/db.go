@@ -120,6 +120,21 @@ CREATE TABLE IF NOT EXISTS kv_settings (
   value_json TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS token_usage_daily (
+  node_name TEXT NOT NULL,
+  date TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  model TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read INTEGER NOT NULL DEFAULT 0,
+  cache_write INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  requests INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (node_name, date, agent, model)
+);
+CREATE INDEX IF NOT EXISTS idx_token_usage_date ON token_usage_daily(date DESC);
 `); err != nil {
 		db.Close()
 		return nil, err
@@ -578,6 +593,74 @@ func (d *DB) SetSetting(key, valJSON string) error {
 		ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at
 	`, key, valJSON, time.Now().UTC().Unix())
 	return err
+}
+
+func (d *DB) ReplaceNodeTokenUsage(nodeName string, buckets []proto.TokenBucket) error {
+	if nodeName == "" {
+		return nil
+	}
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM token_usage_daily WHERE node_name = ?`, nodeName); err != nil {
+		return err
+	}
+	now := time.Now().UTC().Unix()
+	stmt, err := tx.Prepare(`
+		INSERT INTO token_usage_daily(node_name, date, agent, model, input_tokens, cache_read, cache_write, output_tokens, requests, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(node_name, date, agent, model) DO UPDATE SET
+			input_tokens=excluded.input_tokens,
+			cache_read=excluded.cache_read,
+			cache_write=excluded.cache_write,
+			output_tokens=excluded.output_tokens,
+			requests=excluded.requests,
+			updated_at=excluded.updated_at
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, b := range buckets {
+		if b.Date == "" || b.Agent == "" {
+			continue
+		}
+		if _, err := stmt.Exec(nodeName, b.Date, b.Agent, b.Model, b.InputTokens, b.CacheRead, b.CacheWrite, b.OutputTokens, b.Requests, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (d *DB) QueryTokenUsage(sinceDate string) ([]proto.TokenBucket, error) {
+	var rows *sql.Rows
+	var err error
+	if sinceDate != "" {
+		rows, err = d.sql.Query(`
+			SELECT node_name, date, agent, model, input_tokens, cache_read, cache_write, output_tokens, requests
+			FROM token_usage_daily WHERE date >= ? ORDER BY date ASC
+		`, sinceDate)
+	} else {
+		rows, err = d.sql.Query(`
+			SELECT node_name, date, agent, model, input_tokens, cache_read, cache_write, output_tokens, requests
+			FROM token_usage_daily ORDER BY date ASC
+		`)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]proto.TokenBucket, 0)
+	for rows.Next() {
+		var b proto.TokenBucket
+		if err := rows.Scan(&b.NodeName, &b.Date, &b.Agent, &b.Model, &b.InputTokens, &b.CacheRead, &b.CacheWrite, &b.OutputTokens, &b.Requests); err != nil {
+			continue
+		}
+		out = append(out, b)
+	}
+	return out, nil
 }
 
 func containsStr(list []string, target string) bool {

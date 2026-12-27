@@ -72,6 +72,7 @@ go run ./cmd/topos --demo
 
 - **Fleet 硬件监控与告警**
   - 实时采集 CPU、负载、内存/Swap、全盘余量（Windows/macOS/Linux 多分区自动识别与 TB 换算）、实时网速、EasyTier peer 延迟、macOS 电池与内存压力、Windows/Linux NVIDIA GPU（`nvidia-smi` 利用率 / 显存 / 温度 / 功耗）。
+  - **多设备 LLM Token 用量统计**：各节点通过本地偏移缓存（`~/.topos/token-cache.json`）增量扫描 **Claude Code**、**Codex** 与 **Antigravity CLI (`agy`)** 本地日志并做流式消息去重，仅上报纯数字聚合（绝不上传任何对话原文）；顶栏「用量」与 Fleet 概览条支持 `今日 / 7天 / 30天 / 全部` 切换，展示输入/输出/缓存命中率、14 天柱状趋势，以及按 Agent / 设备 / 模型分布。
   - 内置纯 Go SQLite（`modernc.org/sqlite`）保留 7 天历史趋势曲线（支持 `1h / 6h / 24h / 7d` 切换 + GPU 利用率/温度曲线）、按需查看 **Top 5 CPU / 内存 / 显存占用进程**，支持**网页端按节点自定义磁盘/GPU 告警阈值与夜间免打扰静默时段**、**局域网 Wake-on-LAN 一键远程唤醒离线电脑**（自动采集网卡 MAC），以及推送到 [ntfy](https://ntfy.sh/)。
 - **零侵入桥接 Herdr 与 `tmux` + 全平台实时 PTY + 会话级产物预览**
   - 自动探测并同时兼容 [Herdr](https://herdr.dev/) 与 **`tmux`**（`--backend auto|herdr|tmux|none`），同 Workspace 多 Tab 自动合并卡片，内置 **会话搜索、跨设备同步的星标置顶与自定义快捷短语、仅看活跃/盯住筛选**、弹窗内 **Tab 切换栏**、**隐藏纯 Shell** 开关与**手机端 `+ 新建` 远程拉起会话**。

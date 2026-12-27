@@ -1489,3 +1489,113 @@ input:focus, textarea:focus, select:focus {
   text-align: right;
   font-family: var(--mono);
 }
+
+/* --- LLM Token Usage Dashboard --- */
+.usage-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: linear-gradient(90deg, rgba(96, 165, 250, 0.1), rgba(167, 139, 250, 0.08));
+  border: 1px solid rgba(96, 165, 250, 0.25);
+  cursor: pointer;
+  transition: transform 0.2s var(--spring), border-color 0.2s;
+}
+.usage-strip:hover { border-color: rgba(96, 165, 250, 0.5); }
+.usage-strip:active { transform: scale(0.99); }
+.usage-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+@media (max-width: 600px) {
+  .usage-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.usage-kpi {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.usage-kpi-lbl {
+  font-size: 11px;
+  color: var(--muted);
+}
+.usage-kpi-val {
+  font-family: var(--mono);
+  font-size: 19px;
+  font-weight: 700;
+  margin-top: 3px;
+}
+.usage-kpi-sub {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.usage-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 118px;
+  padding: 12px 10px 6px;
+  background: #0c1018;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.usage-bars::-webkit-scrollbar { display: none; }
+.usage-bar-col {
+  flex: 1;
+  min-width: 28px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.usage-bar-val {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.usage-bar-fill {
+  width: 100%;
+  max-width: 34px;
+  min-height: 4px;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(180deg, #60a5fa, #818cf8);
+  transition: height 0.35s var(--spring);
+}
+.usage-bar-lbl {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+}
+.usage-rank-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+.usage-rank-row:first-of-type { border-top: none; }
+.usage-rank-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.usage-rank-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}

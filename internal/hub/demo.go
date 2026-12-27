@@ -318,6 +318,22 @@ func (s *Server) initDemo(tempDBPath string) {
 		UpdatedAt: now.Add(-2 * time.Minute),
 	})
 
+	// Seed 7 days of simulated multi-node LLM token usage for demo mode
+	var macBuckets, gpuBuckets []proto.TokenBucket
+	for d := 6; d >= 0; d-- {
+		day := now.AddDate(0, 0, -d).Format("2006-01-02")
+		scale := int64(7 - d)
+		macBuckets = append(macBuckets,
+			proto.TokenBucket{Date: day, Agent: "claude", Model: "claude-opus-4", InputTokens: 42000 * scale, CacheRead: 1850000 * scale, CacheWrite: 95000 * scale, OutputTokens: 28000 * scale, Requests: 34 * scale},
+			proto.TokenBucket{Date: day, Agent: "agy", Model: "gemini-2.5-pro", InputTokens: 31000 * scale, CacheRead: 1200000 * scale, CacheWrite: 0, OutputTokens: 19500 * scale, Requests: 22 * scale},
+		)
+		gpuBuckets = append(gpuBuckets,
+			proto.TokenBucket{Date: day, Agent: "codex", Model: "gpt-5-codex", InputTokens: 54000 * scale, CacheRead: 980000 * scale, CacheWrite: 0, OutputTokens: 31000 * scale, Requests: 26 * scale},
+		)
+	}
+	_ = s.db.ReplaceNodeTokenUsage("studio-mac", macBuckets)
+	_ = s.db.ReplaceNodeTokenUsage("gpu-rig", gpuBuckets)
+
 	go s.demoTickerLoop()
 }
 
@@ -469,6 +485,21 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 			}
 		}
 		b, _ := json.Marshal(resp)
+		return b, nil
+
+	case "node.token_usage":
+		rows, _ := s.db.QueryTokenUsage("")
+		var mine []proto.TokenBucket
+		for _, r := range rows {
+			if r.NodeName == nodeName {
+				mine = append(mine, r)
+			}
+		}
+		b, _ := json.Marshal(proto.TokenUsageReport{
+			NodeName:  nodeName,
+			UpdatedAt: time.Now().Unix(),
+			Buckets:   mine,
+		})
 		return b, nil
 
 	case "net.ports":

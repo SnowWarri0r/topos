@@ -175,6 +175,24 @@ const I18N = {
     perNodeTitle: "Per-Node Overrides (0 = use global)",
     saveSettings: "Save Policy",
     savedOk: "Saved",
+    usageBtn: "Tokens",
+    usageTitle: "LLM Token Usage",
+    usageSub: "Claude Code · Codex · Antigravity CLI across all devices (local incremental scan)",
+    usageToday: "Today",
+    usage7d: "7 Days",
+    usage30d: "30 Days",
+    usageAll: "All Time",
+    usageTotal: "Total Tokens",
+    usageOutput: "Output Tokens",
+    usageInput: "Uncached Input",
+    usageCacheHit: "Cache Hit Rate",
+    usageDaily: "Daily Trend",
+    usageByAgent: "By Agent",
+    usageByNode: "By Device",
+    usageByModel: "By Model",
+    usageEmpty: "No token usage records collected yet. Stations sync incrementally every 60s.",
+    usageReqs: "reqs",
+    usageDetails: "Details →",
   },
   zh: {
     langBtn: "EN",
@@ -352,6 +370,24 @@ const I18N = {
     perNodeTitle: "单节点覆盖阈值（填 0 表示沿用全局）",
     saveSettings: "保存策略",
     savedOk: "已保存",
+    usageBtn: "用量",
+    usageTitle: "Token 总用量统计",
+    usageSub: "汇总各台电脑的 Claude Code · Codex · Antigravity CLI 本地日志（增量统计，不传正文）",
+    usageToday: "今日",
+    usage7d: "近 7 天",
+    usage30d: "近 30 天",
+    usageAll: "全部",
+    usageTotal: "总 Token",
+    usageOutput: "输出 Output",
+    usageInput: "未命中输入",
+    usageCacheHit: "缓存命中率",
+    usageDaily: "每日消耗趋势",
+    usageByAgent: "按 Agent 分布",
+    usageByNode: "按设备分布",
+    usageByModel: "按模型明细",
+    usageEmpty: "暂未采集到 Token 记录，各节点每 60 秒自动增量上报，可点击右上角刷新立即同步。",
+    usageReqs: "次调用",
+    usageDetails: "明细 →",
   },
 };
 
@@ -378,6 +414,8 @@ const state = {
   talkView: localStorage.getItem("topos_talk_view") || "threads",
   expandedThreads: {},
   snippetsOpen: false,
+  usageDays: 7,
+  usageSummary: null,
   memScope: "shared",
   memLocalNode: "",
   memQuery: "",
@@ -682,6 +720,11 @@ function applyStaticLang() {
   if ($("#s-modal-title")) $("#s-modal-title").textContent = t("settingsTitle");
   if ($("#s-modal-sub")) $("#s-modal-sub").textContent = t("settingsSub");
   if ($("#s-modal-close")) $("#s-modal-close").textContent = t("close");
+  if ($("#usage-btn-lbl")) $("#usage-btn-lbl").textContent = t("usageBtn");
+  if ($("#u-modal-title")) $("#u-modal-title").textContent = t("usageTitle");
+  if ($("#u-modal-sub")) $("#u-modal-sub").textContent = t("usageSub");
+  if ($("#u-modal-refresh")) $("#u-modal-refresh").textContent = t("refresh");
+  if ($("#u-modal-close")) $("#u-modal-close").textContent = t("close");
   if ($("#new-ag-title")) $("#new-ag-title").textContent = t("newAgTitle");
   if ($("#new-ag-close")) $("#new-ag-close").textContent = t("close");
   if ($("#new-ag-label")) $("#new-ag-label").placeholder = t("newAgLabelPh");
@@ -821,11 +864,29 @@ function updateBadges() {
   }
 }
 
+function fmtTokens(n) {
+  const v = Number(n || 0);
+  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+  return String(Math.round(v));
+}
+
 function renderFleet() {
   if (!state.fleet.length) {
     return `<div class="card"><div class="muted">${t("noNodes")}</div></div>`;
   }
-  return `<div class="grid">${state.fleet.map((n) => {
+  const u = state.usageSummary?.totals;
+  const usageBanner = u && u.total_tokens > 0 ? `
+    <div class="usage-strip" id="fleet-usage-strip">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">
+        <strong style="font-size:13px">${t("usageTitle")} (${t("usage7d")})</strong>
+        <span class="pill pill-blue">${fmtTokens(u.total_tokens)}</span>
+        <span class="muted" style="font-family:var(--mono);font-size:11.5px">out ${fmtTokens(u.output_tokens)} · cache ${(u.cache_hit_rate || 0).toFixed(1)}% · ${u.requests || 0} ${t("usageReqs")}</span>
+      </div>
+      <span style="color:var(--blue);font-size:12px;font-weight:600;flex-shrink:0">${t("usageDetails")}</span>
+    </div>` : "";
+  return `${usageBanner}<div class="grid">${state.fleet.map((n) => {
     const m = n.metrics || {};
     const disk = m.disk || {};
     const disks = Array.isArray(m.disks) ? m.disks : [];
@@ -1368,6 +1429,9 @@ function bindEvents() {
       render();
     };
   });
+
+  const fStrip = $("#fleet-usage-strip");
+  if (fStrip) fStrip.onclick = () => openUsageModal();
 
   document.querySelectorAll("[data-clip]").forEach((btn) => {
     btn.onclick = () => openClipboardModal(btn.dataset.clip);
@@ -2652,6 +2716,7 @@ function connectSSE() {
     else if (ev.data === "talk") loadTalks().catch(() => {});
     else if (ev.data === "memory" && state.tab === "memory") loadMemories().catch(() => {});
     else if (ev.data === "prefs") loadUIPrefs().catch(() => {});
+    else if (ev.data === "usage") loadUsageSummary().catch(() => {});
   });
   es.addEventListener("notify", (ev) => {
     try { showWatchToast(JSON.parse(ev.data)); } catch {}
@@ -3488,6 +3553,124 @@ attachSheetSwipeDismiss("#files-modal", () => hideModal($("#files-modal")));
 attachSheetSwipeDismiss("#ports-modal", () => hideModal($("#ports-modal")));
 attachSheetSwipeDismiss("#clip-modal", () => hideModal($("#clip-modal")));
 attachSheetSwipeDismiss("#settings-modal", () => hideModal($("#settings-modal")));
+attachSheetSwipeDismiss("#usage-modal", () => hideModal($("#usage-modal")));
+
+// --- LLM Token Usage Analytics ---
+async function loadUsageSummary() {
+  try {
+    state.usageSummary = await api("/api/usage?days=7");
+    if (state.tab === "fleet" && !isFormFocused()) render();
+  } catch {}
+}
+
+async function renderUsageModal(days = state.usageDays, forceRefresh = false) {
+  state.usageDays = days;
+  const body = $("#u-modal-body");
+  if (!body) return;
+  body.innerHTML = `<div class="art-empty">${t("artLoading")}</div>`;
+  try {
+    const data = await api(`/api/usage?days=${days}${forceRefresh ? "&refresh=1" : ""}`);
+    if (days === 7) state.usageSummary = data;
+    const tot = data.totals || {};
+    const daily = (data.daily || []).slice(-14);
+    const maxDay = Math.max(1, ...daily.map((d) => d.total_tokens || 0));
+    const byAgent = data.by_agent || [];
+    const byNode = data.by_node || [];
+    const byModel = data.by_model || [];
+    const maxAgent = Math.max(1, ...byAgent.map((x) => x.total_tokens || 0));
+    const maxNode = Math.max(1, ...byNode.map((x) => x.total_tokens || 0));
+    const maxModel = Math.max(1, ...byModel.map((x) => x.total_tokens || 0));
+
+    const renderRank = (items, maxV, showSub = false) =>
+      items.map((x) => {
+        const pct = Math.max(2, Math.round(((x.total_tokens || 0) / maxV) * 100));
+        return `<div class="usage-rank-row">
+          <div class="usage-rank-top">
+            <div><strong>${esc(x.key)}</strong>${showSub && x.sub ? ` <span class="pill" style="font-size:10px;padding:1px 6px">${esc(x.sub)}</span>` : ""}</div>
+            <div style="font-family:var(--mono);font-weight:700">${fmtTokens(x.total_tokens)}</div>
+          </div>
+          <div class="bar"><i style="width:${pct}%"></i></div>
+          <div class="usage-rank-meta">out ${fmtTokens(x.output_tokens)} · in ${fmtTokens(x.input_tokens)} · cache ${fmtTokens(x.cache_read)}${x.cache_write ? ` (+${fmtTokens(x.cache_write)} w)` : ""} · ${(x.cache_hit_rate || 0).toFixed(1)}% · ${x.requests || 0} ${t("usageReqs")}</div>
+        </div>`;
+      }).join("");
+
+    body.innerHTML = `
+      <div class="toolbar" style="margin-bottom:10px">
+        <button class="chip ${days === 1 ? "active" : ""}" data-udays="1">${t("usageToday")}</button>
+        <button class="chip ${days === 7 ? "active" : ""}" data-udays="7">${t("usage7d")}</button>
+        <button class="chip ${days === 30 ? "active" : ""}" data-udays="30">${t("usage30d")}</button>
+        <button class="chip ${days === 0 ? "active" : ""}" data-udays="0">${t("usageAll")}</button>
+      </div>
+      ${!tot.total_tokens ? `<div class="art-empty">${t("usageEmpty")}</div>` : `
+        <div class="usage-kpi-grid">
+          <div class="usage-kpi">
+            <div class="usage-kpi-lbl">${t("usageTotal")}</div>
+            <div class="usage-kpi-val" style="color:var(--blue)">${fmtTokens(tot.total_tokens)}</div>
+            <div class="usage-kpi-sub">${(tot.requests || 0).toLocaleString()} ${t("usageReqs")}</div>
+          </div>
+          <div class="usage-kpi">
+            <div class="usage-kpi-lbl">${t("usageOutput")}</div>
+            <div class="usage-kpi-val" style="color:var(--green)">${fmtTokens(tot.output_tokens)}</div>
+            <div class="usage-kpi-sub">${((tot.output_tokens || 0) * 100 / Math.max(1, tot.total_tokens)).toFixed(2)}% of total</div>
+          </div>
+          <div class="usage-kpi">
+            <div class="usage-kpi-lbl">${t("usageInput")}</div>
+            <div class="usage-kpi-val">${fmtTokens(tot.input_tokens)}</div>
+            <div class="usage-kpi-sub">write ${fmtTokens(tot.cache_write)}</div>
+          </div>
+          <div class="usage-kpi">
+            <div class="usage-kpi-lbl">${t("usageCacheHit")}</div>
+            <div class="usage-kpi-val" style="color:var(--purple)">${(tot.cache_hit_rate || 0).toFixed(1)}%</div>
+            <div class="usage-kpi-sub">read ${fmtTokens(tot.cache_read)}</div>
+          </div>
+        </div>
+
+        ${daily.length ? `
+          <div class="settings-section">
+            <div class="settings-title">${t("usageDaily")}</div>
+            <div class="usage-bars">
+              ${daily.map((d) => {
+                const h = Math.max(6, Math.round(((d.total_tokens || 0) / maxDay) * 76));
+                const shortD = String(d.date || d.key || "").slice(5);
+                return `<div class="usage-bar-col" title="${esc(d.key)}: ${fmtTokens(d.total_tokens)} (out ${fmtTokens(d.output_tokens)})">
+                  <div class="usage-bar-val">${fmtTokens(d.total_tokens)}</div>
+                  <div class="usage-bar-fill" style="height:${h}px"></div>
+                  <div class="usage-bar-lbl">${esc(shortD)}</div>
+                </div>`;
+              }).join("")}
+            </div>
+          </div>` : ""}
+
+        <div class="settings-section">
+          <div class="settings-title">${t("usageByAgent")}</div>
+          ${renderRank(byAgent, maxAgent, false)}
+        </div>
+        <div class="settings-section">
+          <div class="settings-title">${t("usageByNode")}</div>
+          ${renderRank(byNode, maxNode, false)}
+        </div>
+        <div class="settings-section">
+          <div class="settings-title">${t("usageByModel")}</div>
+          ${renderRank(byModel, maxModel, true)}
+        </div>
+      `}
+    `;
+
+    body.querySelectorAll("[data-udays]").forEach((btn) => {
+      btn.onclick = () => renderUsageModal(Number(btn.dataset.udays), false);
+    });
+  } catch (e) {
+    body.innerHTML = `<div class="art-empty" style="color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+
+function openUsageModal() {
+  showModal($("#usage-modal"));
+  renderUsageModal(state.usageDays, false);
+}
+if ($("#usage-btn")) $("#usage-btn").onclick = openUsageModal;
+if ($("#u-modal-close")) $("#u-modal-close").onclick = () => hideModal($("#usage-modal"));
+if ($("#u-modal-refresh")) $("#u-modal-refresh").onclick = () => renderUsageModal(state.usageDays, true);
 
 // --- Mesh Clipboard Drop ---
 let activeClipNode = "";
@@ -3660,6 +3843,7 @@ async function bootstrap() {
       loadFleet(),
       loadTalks(),
       loadUIPrefs(),
+      loadUsageSummary(),
       state.tab === "memory" ? loadMemories() : Promise.resolve(),
     ]);
     if (initial.openAgent) {

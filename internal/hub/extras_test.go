@@ -89,4 +89,22 @@ func TestUIPrefsAlertPolicyClipboardWoLAndTransfer(t *testing.T) {
 	if rBlocked.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for protected node file transfer, got %d (%s)", rBlocked.Code, rBlocked.Body.String())
 	}
+
+	// 7. Token usage aggregation endpoint
+	rUsage := doReq(http.MethodGet, "/api/usage?days=7", "")
+	if rUsage.Code != http.StatusOK {
+		t.Fatalf("GET /api/usage status=%d body=%s", rUsage.Code, rUsage.Body.String())
+	}
+	var uResp struct {
+		Totals  usageAgg   `json:"totals"`
+		ByNode  []usageAgg `json:"by_node"`
+		ByAgent []usageAgg `json:"by_agent"`
+		ByModel []usageAgg `json:"by_model"`
+	}
+	if err := json.Unmarshal(rUsage.Body.Bytes(), &uResp); err != nil {
+		t.Fatal(err)
+	}
+	if uResp.Totals.TotalTokens <= 0 || len(uResp.ByNode) < 2 || len(uResp.ByAgent) < 2 {
+		t.Fatalf("unexpected usage summary: %+v", uResp)
+	}
 }
