@@ -886,7 +886,7 @@ function renderFleet() {
       </div>
       <span style="color:var(--blue);font-size:12px;font-weight:600;flex-shrink:0">${t("usageDetails")}</span>
     </div>` : "";
-  return `${usageBanner}<div class="grid">${state.fleet.map((n) => {
+  return `${usageBanner}<div class="fleet-grid">${state.fleet.map((n) => {
     const m = n.metrics || {};
     const disk = m.disk || {};
     const disks = Array.isArray(m.disks) ? m.disks : [];
@@ -901,16 +901,16 @@ function renderFleet() {
     const hasGPUHist = Array.isArray(hist) && hist.some((p) => (p.gpu_util || 0) > 0 || (p.gpu_temp_c || 0) > 0);
 
     return `<div class="card">
-      <div class="card-head">
-        <div>
+      <div class="fleet-card-head">
+        <div class="fleet-card-top">
           <div class="node-title">
             <span class="dot ${n.online ? "on" : ""}"></span>
-            <span>${esc(name)}</span>
+            <span class="node-name">${esc(name)}</span>
             ${(n.hello.has_herdr || n.hello.has_tmux) ? `<span class="pill pill-purple">${n.hello.has_herdr && n.hello.has_tmux ? "Herdr+tmux" : n.hello.has_herdr ? "Herdr" : "tmux"} ${n.agent_count || 0}</span>` : ""}
           </div>
           <div class="meta-line">${esc(n.hello.os)}/${esc(n.hello.arch)} · ${esc(n.hello.easytier_ip || "-")} · up ${fmtUptime(m.uptime_sec)}</div>
         </div>
-        <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
+        <div class="card-actions">
           ${n.online ? `<button class="btn btn-sm" data-clip="${esc(name)}">${t("clipBtn")}</button>` : `<button class="btn btn-sm btn-primary" data-wake="${esc(name)}">${t("wakeBtn")}</button>`}
           ${n.online ? `<button class="btn btn-sm" data-ports="${esc(name)}">${t("portsBtn")}</button>` : ""}
           ${n.online ? `<button class="btn btn-sm" data-files="${esc(name)}">${t("filesBtn")}</button>` : ""}
