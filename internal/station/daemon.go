@@ -464,28 +464,45 @@ func (d *Daemon) applyMemorySync(raw json.RawMessage) {
 	}
 }
 
-var uploadNameBadRe = regexp.MustCompile(`[^a-zA-Z0-9._\-]+`)
+var (
+	uploadNameBadRe = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
+	uploadExtSafeRe = regexp.MustCompile(`^\.[a-z0-9]{1,12}$`)
+)
 
 func sanitizeUploadFilename(raw string) string {
-	base := filepath.Base(strings.TrimSpace(raw))
-	if base == "" || base == "." || base == string(filepath.Separator) {
-		base = "image.png"
+	norm := strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/")
+	base := filepath.Base(norm)
+	if base == "" || base == "." || base == ".." || base == "/" {
+		return "upload.bin"
 	}
-	ext := strings.ToLower(filepath.Ext(base))
-	allowedExts := map[string]bool{
-		".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true, ".heic": true,
+	lower := strings.ToLower(base)
+	ext := ""
+	for _, comp := range []string{".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"} {
+		if strings.HasSuffix(lower, comp) {
+			ext = comp
+			base = base[:len(base)-len(comp)]
+			break
+		}
 	}
-	if !allowedExts[ext] {
-		ext = ".png"
+	if ext == "" {
+		rawExt := filepath.Ext(base)
+		candExt := strings.ToLower(rawExt)
+		if uploadExtSafeRe.MatchString(candExt) {
+			ext = candExt
+			base = strings.TrimSuffix(base, rawExt)
+		} else {
+			ext = ".bin"
+		}
 	}
-	stem := strings.TrimSuffix(base, filepath.Ext(base))
-	stem = uploadNameBadRe.ReplaceAllString(stem, "-")
+	stem := uploadNameBadRe.ReplaceAllString(base, "-")
 	stem = strings.Trim(stem, ".-_")
 	if stem == "" {
-		stem = "image"
+		stem = "file"
 	}
-	if len(stem) > 48 {
-		stem = stem[:48]
+	// Trim by runes so multi-byte CJK names stay valid UTF-8
+	runes := []rune(stem)
+	if len(runes) > 48 {
+		stem = string(runes[:48])
 	}
 	return stem + ext
 }
@@ -497,14 +514,14 @@ func saveUploadedImage(req proto.AgentUploadReq) (proto.AgentUploadResp, error) 
 	}
 	data, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
-		return proto.AgentUploadResp{}, fmt.Errorf("invalid base64 image: %w", err)
+		return proto.AgentUploadResp{}, fmt.Errorf("invalid base64 payload: %w", err)
 	}
 	if len(data) == 0 {
-		return proto.AgentUploadResp{}, fmt.Errorf("empty image payload")
+		return proto.AgentUploadResp{}, fmt.Errorf("empty file payload")
 	}
-	const maxSize = 15 << 20
+	const maxSize = 50 << 20
 	if len(data) > maxSize {
-		return proto.AgentUploadResp{}, fmt.Errorf("image exceeds 15 MB limit")
+		return proto.AgentUploadResp{}, fmt.Errorf("file exceeds 50 MB limit")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {

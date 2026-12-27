@@ -14,10 +14,13 @@ func TestSanitizeUploadFilename(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"../../etc/passwd.sh", "passwd.png"},
+		{"../../etc/passwd.sh", "passwd.sh"},
 		{"Screenshot 2026-12-23.PNG", "Screenshot-2026-12-23.png"},
 		{"photo.webp", "photo.webp"},
-		{"   ", "image.png"},
+		{"需求文档 2026.pdf", "需求文档-2026.pdf"},
+		{"archive.tar.gz", "archive.tar.gz"},
+		{"C:\\Users\\demo\\report.xlsx", "report.xlsx"},
+		{"   ", "upload.bin"},
 	}
 	for _, tc := range cases {
 		if got := sanitizeUploadFilename(tc.in); got != tc.want {

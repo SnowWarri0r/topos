@@ -97,12 +97,12 @@ const I18N = {
     ptyReconnecting: "Live PTY disconnected — reconnecting...",
     readErr: "Read failed: ",
     noOutput: "(no output)",
-    uploadingImg: "Uploading image to remote machine...",
+    uploadingImg: "Uploading file to remote machine...",
     uploadOk: "Uploaded → ",
-    uploadMultiOk: "Uploaded {n} images",
-    uploadErr: "Image upload failed: ",
-    uploadTooLarge: "Image exceeds 15 MB limit",
-    uploadBtnTitle: "Upload images (multi-select or paste)",
+    uploadMultiOk: "Uploaded {n} files",
+    uploadErr: "File upload failed: ",
+    uploadTooLarge: "File exceeds 50 MB limit",
+    uploadBtnTitle: "Upload files or images (multi-select, paste, or drag & drop)",
     modeArt: "Artifacts",
     filesBtn: "Files",
     artMedia: "Media",
@@ -298,12 +298,12 @@ const I18N = {
     ptyReconnecting: "实时终端连接中断，正在自动重连...",
     readErr: "读取失败: ",
     noOutput: "(无输出)",
-    uploadingImg: "正在上传图片到目标机器...",
+    uploadingImg: "正在上传文件到目标机器...",
     uploadOk: "已上传 → ",
-    uploadMultiOk: "已上传 {n} 张图片",
-    uploadErr: "图片上传失败: ",
-    uploadTooLarge: "图片不能超过 15 MB",
-    uploadBtnTitle: "上传图片到目标电脑（支持多选或直接粘贴截图）",
+    uploadMultiOk: "已上传 {n} 个文件",
+    uploadErr: "文件上传失败: ",
+    uploadTooLarge: "单个文件不能超过 50 MB",
+    uploadBtnTitle: "上传文件或图片到目标电脑（支持多选、粘贴或拖拽）",
     modeArt: "产物",
     filesBtn: "产物",
     artMedia: "图片/视频",
@@ -452,7 +452,7 @@ const state = {
   sseConnected: false,
 };
 
-const SVG_IMG = `<svg class="ico-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
+const SVG_IMG = `<svg class="ico-sm" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
 const SVG_SPIN = `<svg class="ico-sm spin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
 const SVG_BAT = `<svg class="ico-xs" viewBox="0 0 24 24"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>`;
 const SVG_BAT_CHG = `<svg class="ico-xs" viewBox="0 0 24 24"><path d="M5 18H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.19M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3.19"/><line x1="23" y1="13" x2="23" y2="11"/><polyline points="11 6 7 12 13 12 9 18"/></svg>`;
@@ -2215,12 +2215,12 @@ async function uploadImageFiles(files) {
   try {
     for (let i = 0; i < list.length; i++) {
       const file = list[i];
-      if (file.size > 15 * 1024 * 1024) {
-        lastErr = `${file.name || "image"}: ${t("uploadTooLarge")}`;
+      if (file.size > 50 * 1024 * 1024) {
+        lastErr = `${file.name || "file"}: ${t("uploadTooLarge")}`;
         continue;
       }
       const prefix = list.length > 1 ? `(${i + 1}/${list.length}) ` : "";
-      setUploadStatus(prefix + t("uploadingImg"), false);
+      setUploadStatus(`${prefix}${t("uploadingImg")} ${file.name || ""}`.trim(), false);
 
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -2231,7 +2231,7 @@ async function uploadImageFiles(files) {
       const res = await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/upload`, {
         method: "POST",
         body: JSON.stringify({
-          filename: file.name || `image-${i + 1}.png`,
+          filename: file.name || `file-${i + 1}.bin`,
           data_b64: dataUrl,
         }),
       });
@@ -2280,18 +2280,35 @@ $("#m-img-file").onchange = async (e) => {
 $("#m-prompt-input").addEventListener("paste", async (e) => {
   const items = e.clipboardData?.items;
   if (!items) return;
-  const imgFiles = [];
+  const files = [];
   for (const item of items) {
-    if (item.type && item.type.startsWith("image/")) {
+    if (item.kind === "file") {
       const f = item.getAsFile();
-      if (f) imgFiles.push(f);
+      if (f) files.push(f);
     }
   }
-  if (imgFiles.length) {
+  if (files.length) {
     e.preventDefault();
-    await uploadImageFiles(imgFiles);
+    await uploadImageFiles(files);
   }
 });
+
+// Support dragging & dropping any file directly onto the terminal drawer
+const agentModalSheet = $("#agent-modal .modal-sheet");
+if (agentModalSheet) {
+  agentModalSheet.addEventListener("dragover", (e) => {
+    if (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes("Files")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  });
+  agentModalSheet.addEventListener("drop", async (e) => {
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (!files.length || !state.activeAgent) return;
+    e.preventDefault();
+    await uploadImageFiles(files);
+  });
+}
 
 // Keep Agent modal pinned cleanly above the mobile virtual keyboard and re-fit xterm.js
 let vvBaselineHeight = window.innerHeight;

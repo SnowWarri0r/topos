@@ -862,7 +862,7 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 	}
 	maxBytes := int64(1 << 20)
 	if action == "upload" {
-		maxBytes = 24 << 20
+		maxBytes = 72 << 20
 	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, maxBytes))
 
