@@ -2510,16 +2510,19 @@ $("#m-prompt-form").onsubmit = async (e) => {
 
   if (state.agentMode === "pty") {
     if (state.termWS && state.termWS.readyState === WebSocket.OPEN && state.ptyTarget === activeKey) {
-      // Use Bracketed Paste for multi-line prompts so agents receive the entire block as one prompt
-      if (text.includes("\n")) {
-        const ws = state.termWS;
-        ws.send(JSON.stringify({ type: "in", data: `\x1b[200~${text}\x1b[201~` }));
-        setTimeout(() => {
-          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "in", data: "\r" }));
-        }, 45);
-      } else {
-        state.termWS.send(JSON.stringify({ type: "in", data: text + "\r" }));
-      }
+      const ws = state.termWS;
+      const hasImgPath = /\.topos[\\/]uploads[\\/]|\.(png|jpe?g|webp|gif|heic|bmp)\b/i.test(text);
+      const useBracketed = (text.includes("\n") || hasImgPath) && (state.xterm?.modes?.bracketedPasteMode !== false);
+      const payload = useBracketed ? `\x1b[200~${text}\x1b[201~` : text;
+      // Always separate the text burst from Enter (\r) so TUIs (Claude Code / Codex / agy)
+      // finish paste-burst debounce & image-path attachment before receiving submit.
+      const enterDelay = hasImgPath ? 240 : (text.includes("\n") || text.length > 24 ? 120 : 60);
+      ws.send(JSON.stringify({ type: "in", data: payload }));
+      setTimeout(() => {
+        if (ws.readyState === WebSocket.OPEN && state.ptyTarget === activeKey) {
+          ws.send(JSON.stringify({ type: "in", data: "\r" }));
+        }
+      }, enterDelay);
       if (state.xterm && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) state.xterm.focus();
       return;
     }
