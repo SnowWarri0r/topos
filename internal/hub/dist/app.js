@@ -1868,7 +1868,13 @@ async function startPTY(node, pane, isRetry = false) {
       activate(_ev, uri) {
         if (!uri) return;
         if (/^file:\/\//i.test(uri)) {
-          let p = uri.replace(/^file:\/\//i, "");
+          // RFC 8089 file:// URIs may include a hostname (e.g. file://mac.lan/Users/... or file://localhost/...)
+          let p = "";
+          try {
+            p = new URL(uri).pathname || "";
+          } catch {
+            p = uri.replace(/^file:\/\/[^/]*/i, "");
+          }
           if (/^\/[A-Za-z]:\//.test(p)) p = p.slice(1);
           try { p = decodeURIComponent(p); } catch {}
           p = p.replace(/#L?\d+(?:-L?\d+)?$/i, "");
