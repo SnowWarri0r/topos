@@ -480,6 +480,29 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 		})
 		return b, nil
 
+	case "net.wol":
+		b, _ := json.Marshal(map[string]bool{"ok": true})
+		return b, nil
+
+	case "clip.read":
+		b, _ := json.Marshal(proto.ClipboardResp{Text: "demo clipboard from " + nodeName})
+		return b, nil
+
+	case "clip.write":
+		b, _ := json.Marshal(map[string]bool{"ok": true})
+		return b, nil
+
+	case "fs.save_file":
+		var req proto.FileSaveReq
+		_ = json.Unmarshal(rawIn, &req)
+		data, _ := base64.StdEncoding.DecodeString(req.DataB64)
+		b, _ := json.Marshal(proto.FileSaveResp{
+			Path:     "/workspace/.topos/inbox/" + req.Filename,
+			Filename: req.Filename,
+			Size:     len(data),
+		})
+		return b, nil
+
 	case "net.http_proxy":
 		var req proto.HTTPProxyReq
 		_ = json.Unmarshal(rawIn, &req)

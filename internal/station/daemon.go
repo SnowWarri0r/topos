@@ -42,9 +42,11 @@ type Daemon struct {
 	tmux        *tmux.Bridge
 	useHerdr    bool
 	useTmux     bool
-	memStore    *memory.Store
-	ptyMu       sync.Mutex
-	ptySessions map[string]*ptySession
+	memStore        *memory.Store
+	ptyMu           sync.Mutex
+	ptySessions     map[string]*ptySession
+	wsProxyMu       sync.Mutex
+	wsProxySessions map[string]*wsProxySession
 }
 
 func NewDaemon(cfg Config) (*Daemon, error) {
@@ -56,7 +58,7 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 		cfg.Interval = 3 * time.Second
 	}
 	if cfg.Version == "" {
-		cfg.Version = "0.4.0"
+		cfg.Version = "0.5.0"
 	}
 	mode := strings.ToLower(strings.TrimSpace(cfg.Backend))
 	if mode == "" {
@@ -75,8 +77,9 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 		tmux:        tb,
 		useHerdr:    (mode == "auto" || mode == "herdr") && hb.Available(),
 		useTmux:     (mode == "auto" || mode == "tmux") && tb.Available(),
-		memStore:    ms,
-		ptySessions: make(map[string]*ptySession),
+		memStore:        ms,
+		ptySessions:     make(map[string]*ptySession),
+		wsProxySessions: make(map[string]*wsProxySession),
 	}, nil
 }
 
@@ -128,6 +131,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		OS:         runtime.GOOS,
 		Arch:       runtime.GOARCH,
 		EasyTierIP: metrics.DetectEasyTierIP(),
+		LANMAC:     detectPrimaryLANMAC(),
 		Hostname:   hn,
 		HasHerdr:   d.useHerdr,
 		HasTmux:    d.useTmux,
@@ -144,6 +148,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	defer func() {
 		cancel()
 		d.closeAllPTYSessions()
+		d.closeAllWSProxySessions()
 	}()
 
 	pushSnapshot := func() error {
@@ -214,6 +219,21 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 			var tc proto.TermClose
 			if json.Unmarshal(msg.Payload, &tc) == nil {
 				d.closePTYSession(tc.SessionID)
+			}
+		case "ws_open":
+			var req proto.WSProxyOpen
+			if json.Unmarshal(msg.Payload, &req) == nil && req.SessionID != "" {
+				go d.openWSProxySession(req, sendJSON)
+			}
+		case "ws_in":
+			var f proto.WSProxyFrame
+			if json.Unmarshal(msg.Payload, &f) == nil {
+				d.writeWSProxySession(f)
+			}
+		case "ws_close":
+			var wc proto.WSProxyClose
+			if json.Unmarshal(msg.Payload, &wc) == nil {
+				d.closeWSProxySession(wc.SessionID)
 			}
 		case "pong":
 		}
@@ -322,6 +342,33 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 		var p proto.HTTPProxyReq
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			result, err = proxyLocalHTTP(ctx, p)
+		}
+	case "net.wol":
+		var p proto.WoLReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = sendWakeOnLAN(p)
+			if err == nil {
+				result = map[string]bool{"ok": true}
+			}
+		}
+	case "clip.write":
+		var p proto.ClipboardReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = writeSystemClipboard(ctx, p.Text)
+			if err == nil {
+				result = map[string]bool{"ok": true}
+			}
+		}
+	case "clip.read":
+		var txt string
+		txt, err = readSystemClipboard(ctx)
+		if err == nil {
+			result = proto.ClipboardResp{Text: txt}
+		}
+	case "fs.save_file":
+		var p proto.FileSaveReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			result, err = saveIncomingFile(p)
 		}
 	case "memory.list_local":
 		var p struct {

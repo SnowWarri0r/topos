@@ -151,6 +151,30 @@ const I18N = {
     snipBtnTitle: "Quick prompt snippets",
     snipAdd: "+ Custom",
     snipPrompt: "Enter a new quick prompt snippet:",
+    clipBtn: "Clip",
+    wakeBtn: "Wake",
+    wakeSent: "Wake-on-LAN magic packet sent via ",
+    wakePromptMac: "Enter LAN MAC address (e.g. AA:BB:CC:DD:EE:FF) for ",
+    clipTitle: "Mesh Clipboard",
+    clipSub: "Push text to remote clipboard or pull from device",
+    clipPh: "Paste text or code to send to remote clipboard...",
+    clipSend: "Send to Device",
+    clipPull: "Pull from Device",
+    clipCopy: "Copy Locally",
+    clipSentOk: "Copied into remote clipboard",
+    clipPulledOk: "Pulled from remote clipboard",
+    settingsTitle: "Alert Rules & Quiet Hours",
+    settingsSub: "Per-node thresholds & WoL synced in Hub SQLite",
+    globalThresholds: "Global Alert Thresholds",
+    minDiskLabel: "Low Disk Alert (GB)",
+    maxGpuLabel: "High GPU Temp (°C)",
+    quietTitle: "Quiet Hours (Do Not Disturb)",
+    quietEnable: "Pause routine hardware alerts during quiet hours",
+    quietStart: "Start (HH:MM)",
+    quietEnd: "End (HH:MM)",
+    perNodeTitle: "Per-Node Overrides (0 = use global)",
+    saveSettings: "Save Policy",
+    savedOk: "Saved",
   },
   zh: {
     langBtn: "EN",
@@ -304,6 +328,30 @@ const I18N = {
     snipBtnTitle: "常用快捷短语",
     snipAdd: "+ 自定义",
     snipPrompt: "输入要保存的快捷指令短语：",
+    clipBtn: "剪贴板",
+    wakeBtn: "唤醒",
+    wakeSent: "已通过以下节点发送局域网唤醒包：",
+    wakePromptMac: "请输入目标设备的网卡 MAC 地址（如 AA:BB:CC:DD:EE:FF）：",
+    clipTitle: "跨设备剪贴板",
+    clipSub: "一键写入远程电脑剪贴板，或拉取远程剪贴板到手机",
+    clipPh: "粘贴文字或代码，点击即可写入目标电脑剪贴板...",
+    clipSend: "写入对方剪贴板",
+    clipPull: "拉取对方剪贴板",
+    clipCopy: "复制到本机",
+    clipSentOk: "已写入目标电脑剪贴板",
+    clipPulledOk: "已拉取目标电脑剪贴板",
+    settingsTitle: "告警阈值与免打扰设置",
+    settingsSub: "按节点自定义阈值与夜间静默，持久化保存于 Hub SQLite",
+    globalThresholds: "全局默认告警线",
+    minDiskLabel: "磁盘余量告警线 (GB)",
+    maxGpuLabel: "GPU 温度告警线 (°C)",
+    quietTitle: "夜间免打扰（静默时段）",
+    quietEnable: "静默时段暂停常规硬件告警推送",
+    quietStart: "开始时间",
+    quietEnd: "结束时间",
+    perNodeTitle: "单节点覆盖阈值（填 0 表示沿用全局）",
+    saveSettings: "保存策略",
+    savedOk: "已保存",
   },
 };
 
@@ -373,7 +421,31 @@ function togglePinAgent(key) {
   if (state.pinnedAgents.has(key)) state.pinnedAgents.delete(key);
   else state.pinnedAgents.add(key);
   try { localStorage.setItem("topos_pinned_agents", JSON.stringify(Array.from(state.pinnedAgents))); } catch {}
+  pushUIPrefs();
   if (state.tab === "agents") render();
+}
+
+async function loadUIPrefs() {
+  try {
+    const res = await api("/api/prefs");
+    if (Array.isArray(res.pinned_agents)) {
+      state.pinnedAgents = new Set(res.pinned_agents);
+      localStorage.setItem("topos_pinned_agents", JSON.stringify(res.pinned_agents));
+    }
+    if (Array.isArray(res.custom_snippets)) {
+      localStorage.setItem("topos_custom_snippets", JSON.stringify(res.custom_snippets));
+      if (state.snippetsOpen) renderSnippetsBar();
+    }
+    if (state.tab === "agents") render();
+  } catch {}
+}
+
+function pushUIPrefs() {
+  const payload = {
+    pinned_agents: Array.from(state.pinnedAgents),
+    custom_snippets: loadCustomSnippets(),
+  };
+  api("/api/prefs", { method: "PUT", body: JSON.stringify(payload) }).catch(() => {});
 }
 
 function isWatched(node, pane) {
@@ -602,6 +674,14 @@ function applyStaticLang() {
   if ($("#m-snip-btn")) $("#m-snip-btn").title = t("snipBtnTitle");
   if ($("#p-modal-close")) $("#p-modal-close").textContent = t("close");
   if ($("#p-modal-refresh")) $("#p-modal-refresh").textContent = t("refresh");
+  if ($("#c-modal-close")) $("#c-modal-close").textContent = t("close");
+  if ($("#c-clip-send")) $("#c-clip-send").textContent = t("clipSend");
+  if ($("#c-clip-pull")) $("#c-clip-pull").textContent = t("clipPull");
+  if ($("#c-clip-copy")) $("#c-clip-copy").textContent = t("clipCopy");
+  if ($("#c-clip-text")) $("#c-clip-text").placeholder = t("clipPh");
+  if ($("#s-modal-title")) $("#s-modal-title").textContent = t("settingsTitle");
+  if ($("#s-modal-sub")) $("#s-modal-sub").textContent = t("settingsSub");
+  if ($("#s-modal-close")) $("#s-modal-close").textContent = t("close");
   if ($("#new-ag-title")) $("#new-ag-title").textContent = t("newAgTitle");
   if ($("#new-ag-close")) $("#new-ag-close").textContent = t("close");
   if ($("#new-ag-label")) $("#new-ag-label").placeholder = t("newAgLabelPh");
@@ -770,6 +850,7 @@ function renderFleet() {
           <div class="meta-line">${esc(n.hello.os)}/${esc(n.hello.arch)} · ${esc(n.hello.easytier_ip || "-")} · up ${fmtUptime(m.uptime_sec)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
+          ${n.online ? `<button class="btn btn-sm" data-clip="${esc(name)}">${t("clipBtn")}</button>` : `<button class="btn btn-sm btn-primary" data-wake="${esc(name)}">${t("wakeBtn")}</button>`}
           ${n.online ? `<button class="btn btn-sm" data-ports="${esc(name)}">${t("portsBtn")}</button>` : ""}
           ${n.online ? `<button class="btn btn-sm" data-files="${esc(name)}">${t("filesBtn")}</button>` : ""}
           ${n.online ? `<button class="btn btn-sm" data-procs="${esc(name)}">${expProcs ? t("hideProcs") : t("procsBtn")}</button>` : ""}
@@ -1286,6 +1367,14 @@ function bindEvents() {
       state.history[name] = res.points || [];
       render();
     };
+  });
+
+  document.querySelectorAll("[data-clip]").forEach((btn) => {
+    btn.onclick = () => openClipboardModal(btn.dataset.clip);
+  });
+
+  document.querySelectorAll("[data-wake]").forEach((btn) => {
+    btn.onclick = () => wakeOfflineNode(btn.dataset.wake);
   });
 
   document.querySelectorAll("[data-ports]").forEach((btn) => {
@@ -2562,6 +2651,7 @@ function connectSSE() {
     if (ev.data === "fleet") loadFleet().catch(() => {});
     else if (ev.data === "talk") loadTalks().catch(() => {});
     else if (ev.data === "memory" && state.tab === "memory") loadMemories().catch(() => {});
+    else if (ev.data === "prefs") loadUIPrefs().catch(() => {});
   });
   es.addEventListener("notify", (ev) => {
     try { showWatchToast(JSON.parse(ev.data)); } catch {}
@@ -2861,16 +2951,57 @@ $("#pv-copy-path").onclick = async () => {
   } catch {}
 };
 
-// Swipe left/right on preview stage to flip media like iOS Photos
+// Swipe left/right on preview stage to flip media, or swipe down to dismiss like iOS Photos
 const pvStageEl = $("#pv-stage");
 if (pvStageEl) {
+  let pvStartY = null;
+  let pvLastY = 0;
+  let pvStartT = 0;
+  let pvDraggingDown = false;
+  const pvShell = $("#preview-modal .pv-shell");
   pvStageEl.addEventListener("touchstart", (e) => {
-    if (e.touches.length === 1) previewState.touchStartX = e.touches[0].clientX;
+    if (e.touches.length === 1) {
+      previewState.touchStartX = e.touches[0].clientX;
+      pvStartY = e.touches[0].clientY;
+      pvLastY = pvStartY;
+      pvStartT = performance.now();
+      pvDraggingDown = false;
+    }
   }, { passive: true });
+  pvStageEl.addEventListener("touchmove", (e) => {
+    if (pvStartY === null || e.touches.length !== 1) return;
+    if (pvStageEl.querySelector(".pv-img.zoomed") || pvStageEl.querySelector(".pv-doc-wrap")) return;
+    const dx = e.touches[0].clientX - (previewState.touchStartX ?? 0);
+    const dy = e.touches[0].clientY - pvStartY;
+    pvLastY = e.touches[0].clientY;
+    if (!pvDraggingDown && dy > 14 && dy > Math.abs(dx) * 1.35) {
+      pvDraggingDown = true;
+    }
+    if (pvDraggingDown && pvShell) {
+      e.preventDefault();
+      pvShell.style.transition = "none";
+      const scale = Math.max(0.86, 1 - dy / 900);
+      pvShell.style.transform = `translate3d(0, ${Math.max(0, dy)}px, 0) scale(${scale})`;
+    }
+  }, { passive: false });
   pvStageEl.addEventListener("touchend", (e) => {
-    if (previewState.touchStartX === null || e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0].clientX - previewState.touchStartX;
+    const startX = previewState.touchStartX;
     previewState.touchStartX = null;
+    const sy = pvStartY;
+    pvStartY = null;
+    if (pvDraggingDown && pvShell) {
+      pvDraggingDown = false;
+      const dy = pvLastY - (sy ?? 0);
+      const velocity = dy / Math.max(1, performance.now() - pvStartT);
+      pvShell.style.transition = "";
+      pvShell.style.transform = "";
+      if (dy > 80 || (dy > 30 && velocity > 0.45)) {
+        closeArtifactPreview();
+      }
+      return;
+    }
+    if (startX === null || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - startX;
     const curImg = pvStageEl.querySelector(".pv-img.zoomed");
     if (curImg) return;
     if (dx < -60 && previewState.idx < previewState.entries.length - 1) {
@@ -3118,6 +3249,7 @@ function loadCustomSnippets() {
 }
 function saveCustomSnippets(arr) {
   try { localStorage.setItem("topos_custom_snippets", JSON.stringify(arr)); } catch {}
+  pushUIPrefs();
 }
 function renderSnippetsBar() {
   const bar = $("#m-snip-bar");
@@ -3302,6 +3434,214 @@ function openNodePortsModal(node) {
 $("#p-modal-close").onclick = () => hideModal($("#ports-modal"));
 $("#p-modal-refresh").onclick = () => activePortsNode && loadNodePorts(activePortsNode);
 
+// --- iOS Swipe-Down-to-Dismiss for All Modal Sheets ---
+function attachSheetSwipeDismiss(modalSel, onClose) {
+  const modal = $(modalSel);
+  const sheet = modal?.querySelector(".modal-sheet");
+  if (!modal || !sheet) return;
+  const handles = [sheet.querySelector(".sheet-grabber"), sheet.querySelector(".modal-head")].filter(Boolean);
+  for (const handle of handles) {
+    let startY = null;
+    let lastY = 0;
+    let startT = 0;
+    let dragging = false;
+    handle.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      if (e.target.closest("button, a, input, select")) return;
+      startY = e.touches[0].clientY;
+      lastY = startY;
+      startT = performance.now();
+      dragging = false;
+    }, { passive: true });
+    handle.addEventListener("touchmove", (e) => {
+      if (startY === null || e.touches.length !== 1) return;
+      const y = e.touches[0].clientY;
+      const dy = y - startY;
+      lastY = y;
+      if (!dragging && dy > 8) dragging = true;
+      if (!dragging) return;
+      e.preventDefault();
+      sheet.style.transition = "none";
+      const offset = dy > 0 ? dy : -Math.pow(-dy, 0.65) * 0.5;
+      sheet.style.transform = `translate3d(0, ${offset}px, 0)`;
+    }, { passive: false });
+    const done = () => {
+      if (startY === null) return;
+      const dy = lastY - startY;
+      const vel = dy / Math.max(1, performance.now() - startT);
+      startY = null;
+      if (!dragging) return;
+      dragging = false;
+      sheet.style.transition = "";
+      sheet.style.transform = "";
+      if (dy > 78 || (dy > 26 && vel > 0.45)) {
+        onClose();
+      }
+    };
+    handle.addEventListener("touchend", done, { passive: true });
+    handle.addEventListener("touchcancel", done, { passive: true });
+  }
+}
+
+attachSheetSwipeDismiss("#agent-modal", () => closeAgentModal());
+attachSheetSwipeDismiss("#files-modal", () => hideModal($("#files-modal")));
+attachSheetSwipeDismiss("#ports-modal", () => hideModal($("#ports-modal")));
+attachSheetSwipeDismiss("#clip-modal", () => hideModal($("#clip-modal")));
+attachSheetSwipeDismiss("#settings-modal", () => hideModal($("#settings-modal")));
+
+// --- Mesh Clipboard Drop ---
+let activeClipNode = "";
+function openClipboardModal(node) {
+  activeClipNode = node;
+  $("#c-modal-title").textContent = `${node} · ${t("clipTitle")}`;
+  $("#c-modal-sub").textContent = t("clipSub");
+  $("#c-clip-status").textContent = "";
+  showModal($("#clip-modal"));
+}
+$("#c-modal-close").onclick = () => hideModal($("#clip-modal"));
+$("#c-clip-send").onclick = async () => {
+  if (!activeClipNode) return;
+  const text = $("#c-clip-text")?.value ?? "";
+  try {
+    await api(`/api/nodes/${encodeURIComponent(activeClipNode)}/clipboard`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+    $("#c-clip-status").textContent = `${t("clipSentOk")} (${text.length} chars)`;
+  } catch (e) {
+    $("#c-clip-status").textContent = e.message;
+  }
+};
+$("#c-clip-pull").onclick = async () => {
+  if (!activeClipNode) return;
+  try {
+    const res = await api(`/api/nodes/${encodeURIComponent(activeClipNode)}/clipboard`);
+    if ($("#c-clip-text")) $("#c-clip-text").value = res.text || "";
+    $("#c-clip-status").textContent = `${t("clipPulledOk")} (${(res.text || "").length} chars)`;
+  } catch (e) {
+    $("#c-clip-status").textContent = e.message;
+  }
+};
+$("#c-clip-copy").onclick = async () => {
+  const text = $("#c-clip-text")?.value ?? "";
+  try {
+    await navigator.clipboard.writeText(text);
+    $("#c-clip-status").textContent = t("artCopied");
+  } catch (e) {
+    $("#c-clip-status").textContent = e.message;
+  }
+};
+
+// --- Wake-on-LAN ---
+async function wakeOfflineNode(node) {
+  const nObj = state.fleet.find((x) => x.hello.node_name === node);
+  let mac = nObj?.hello?.lan_mac || "";
+  if (!mac) {
+    const input = window.prompt(t("wakePromptMac") + node);
+    if (!input || !input.trim()) return;
+    mac = input.trim();
+  }
+  try {
+    const res = await api(`/api/nodes/${encodeURIComponent(node)}/wol`, {
+      method: "POST",
+      body: JSON.stringify({ mac }),
+    });
+    alert(`${t("wakeSent")}${res.sender_node} (${res.mac})`);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+// --- Alert Policy & Quiet Hours Settings ---
+async function openSettingsModal() {
+  const body = $("#s-modal-body");
+  if (!body) return;
+  body.innerHTML = `<div class="art-empty">${t("artLoading")}</div>`;
+  showModal($("#settings-modal"));
+  try {
+    const pol = await api("/api/settings/alerts");
+    const nodes = state.fleet.map((n) => n.hello.node_name);
+    const ov = pol.node_overrides || {};
+    body.innerHTML = `
+      <form id="settings-form">
+        <div class="settings-section">
+          <div class="settings-title">${t("globalThresholds")}</div>
+          <div class="settings-row">
+            <label for="set-disk">${t("minDiskLabel")}</label>
+            <input type="number" step="1" min="1" id="set-disk" value="${Number(pol.min_disk_gb || 15)}" />
+          </div>
+          <div class="settings-row">
+            <label for="set-gpu">${t("maxGpuLabel")}</label>
+            <input type="number" step="1" min="40" max="110" id="set-gpu" value="${Number(pol.max_gpu_temp || 85)}" />
+          </div>
+        </div>
+        <div class="settings-section">
+          <div class="settings-title">${t("quietTitle")}</div>
+          <div class="settings-row">
+            <label for="set-quiet-on">${t("quietEnable")}</label>
+            <input type="checkbox" id="set-quiet-on" ${pol.quiet_enabled ? "checked" : ""} style="width:18px;height:18px" />
+          </div>
+          <div class="settings-row">
+            <label for="set-quiet-start">${t("quietStart")}</label>
+            <input type="time" id="set-quiet-start" value="${esc(pol.quiet_start || "23:00")}" />
+          </div>
+          <div class="settings-row">
+            <label for="set-quiet-end">${t("quietEnd")}</label>
+            <input type="time" id="set-quiet-end" value="${esc(pol.quiet_end || "08:00")}" />
+          </div>
+        </div>
+        ${nodes.length ? `
+        <div class="settings-section">
+          <div class="settings-title">${t("perNodeTitle")}</div>
+          ${nodes.map((nd) => {
+            const cur = ov[nd] || {};
+            return `<div class="settings-row">
+              <strong>${esc(nd)}</strong>
+              <div style="display:flex;gap:6px;align-items:center">
+                <input type="number" step="1" min="0" data-ov-disk="${esc(nd)}" value="${Number(cur.min_disk_gb || 0)}" placeholder="GB" title="Disk GB" style="width:74px" />
+                <span class="muted">GB</span>
+                <input type="number" step="1" min="0" data-ov-gpu="${esc(nd)}" value="${Number(cur.max_gpu_temp || 0)}" placeholder="°C" title="GPU °C" style="width:68px" />
+                <span class="muted">°C</span>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>` : ""}
+        <div style="display:flex;align-items:center;gap:10px">
+          <button type="submit" class="btn btn-primary" id="settings-save-btn">${t("saveSettings")}</button>
+          <span class="muted" id="settings-status" style="font-size:12px"></span>
+        </div>
+      </form>
+    `;
+    $("#settings-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const overrides = {};
+      body.querySelectorAll("[data-ov-disk]").forEach((inp) => {
+        const nd = inp.dataset.ovDisk;
+        const dVal = Number(inp.value) || 0;
+        const gVal = Number(body.querySelector(`[data-ov-gpu="${CSS.escape(nd)}"]`)?.value) || 0;
+        if (dVal > 0 || gVal > 0) overrides[nd] = { min_disk_gb: dVal, max_gpu_temp: gVal };
+      });
+      await api("/api/settings/alerts", {
+        method: "PUT",
+        body: JSON.stringify({
+          min_disk_gb: Number($("#set-disk").value) || 15,
+          max_gpu_temp: Number($("#set-gpu").value) || 85,
+          quiet_enabled: !!$("#set-quiet-on").checked,
+          quiet_start: $("#set-quiet-start").value || "23:00",
+          quiet_end: $("#set-quiet-end").value || "08:00",
+          node_overrides: overrides,
+        }),
+      });
+      $("#settings-status").textContent = t("savedOk");
+      setTimeout(() => { if ($("#settings-status")) $("#settings-status").textContent = ""; }, 1800);
+    };
+  } catch (e) {
+    body.innerHTML = `<div class="art-empty" style="color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+if ($("#settings-btn")) $("#settings-btn").onclick = openSettingsModal;
+if ($("#s-modal-close")) $("#s-modal-close").onclick = () => hideModal($("#settings-modal"));
+
 async function bootstrap() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -3319,6 +3659,7 @@ async function bootstrap() {
     await Promise.all([
       loadFleet(),
       loadTalks(),
+      loadUIPrefs(),
       state.tab === "memory" ? loadMemories() : Promise.resolve(),
     ]);
     if (initial.openAgent) {

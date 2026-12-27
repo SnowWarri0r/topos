@@ -10,6 +10,7 @@ type StationHello struct {
 	OS           string   `json:"os"`
 	Arch         string   `json:"arch"`
 	EasyTierIP   string   `json:"easytier_ip,omitempty"`
+	LANMAC       string   `json:"lan_mac,omitempty"`
 	Hostname     string   `json:"hostname"`
 	HasHerdr     bool     `json:"has_herdr"`
 	HasTmux      bool     `json:"has_tmux,omitempty"`
@@ -346,4 +347,75 @@ type HTTPProxyResp struct {
 	Status  int               `json:"status"`
 	Headers map[string]string `json:"headers,omitempty"`
 	BodyB64 string            `json:"body_b64,omitempty"`
+}
+
+// Local WebSocket proxy messages multiplexed over Hub <-> Station WS
+type WSProxyOpen struct {
+	SessionID string            `json:"session_id"`
+	Port      int               `json:"port"`
+	Path      string            `json:"path"`
+	Query     string            `json:"query,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+}
+
+type WSProxyFrame struct {
+	SessionID   string `json:"session_id"`
+	MessageType int    `json:"message_type"` // 1=text, 2=binary
+	DataB64     string `json:"data_b64"`
+}
+
+type WSProxyClose struct {
+	SessionID string `json:"session_id"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+type WoLReq struct {
+	MAC       string `json:"mac"`
+	Broadcast string `json:"broadcast,omitempty"`
+}
+
+type ClipboardReq struct {
+	Text string `json:"text"`
+}
+
+type ClipboardResp struct {
+	Text string `json:"text"`
+}
+
+type FileSaveReq struct {
+	Filename string `json:"filename"`
+	DestDir  string `json:"dest_dir,omitempty"`
+	DataB64  string `json:"data_b64"`
+}
+
+type FileSaveResp struct {
+	Path     string `json:"path"`
+	Filename string `json:"filename"`
+	Size     int    `json:"size"`
+}
+
+type UIPrefs struct {
+	PinnedAgents   []string `json:"pinned_agents"`
+	CustomSnippets []string `json:"custom_snippets"`
+}
+
+type NodeAlertOverride struct {
+	MinDiskFreeGB float64 `json:"min_disk_gb,omitempty"`
+	MaxGPUTempC   float64 `json:"max_gpu_temp,omitempty"`
+}
+
+type WoLTarget struct {
+	MAC        string `json:"mac"`
+	SenderNode string `json:"sender_node,omitempty"`
+	Broadcast  string `json:"broadcast,omitempty"`
+}
+
+type AlertPolicy struct {
+	MinDiskFreeGB float64                      `json:"min_disk_gb"`
+	MaxGPUTempC   float64                      `json:"max_gpu_temp"`
+	QuietEnabled  bool                         `json:"quiet_enabled"`
+	QuietStart    string                       `json:"quiet_start,omitempty"` // "HH:MM"
+	QuietEnd      string                       `json:"quiet_end,omitempty"`   // "HH:MM"
+	NodeOverrides map[string]NodeAlertOverride `json:"node_overrides,omitempty"`
+	WoLTargets    map[string]WoLTarget         `json:"wol_targets,omitempty"`
 }

@@ -10,9 +10,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SnowWarri0r/topos/internal/proto"
+	"github.com/gorilla/websocket"
 )
 
 func (s *Server) handleNodePorts(w http.ResponseWriter, r *http.Request, nodeName string) {
@@ -116,6 +118,10 @@ func (s *Server) handlePortPreview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	subPath := "/" + parts[2]
+	if websocket.IsWebSocketUpgrade(r) {
+		s.handlePortPreviewWS(w, r, nodeName, port, subPath)
+		return
+	}
 	var bodyB64 string
 	if r.Body != nil {
 		rawBody, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
@@ -195,4 +201,124 @@ func (s *Server) handlePortPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(bodyBytes)))
 	w.WriteHeader(status)
 	_, _ = w.Write(bodyBytes)
+}
+
+func (s *Server) handlePortPreviewWS(w http.ResponseWriter, r *http.Request, nodeName string, port int, subPath string) {
+	s.mu.RLock()
+	st, ok := s.nodes[nodeName]
+	var sc *stationConn
+	if ok && st.Online {
+		sc = st.Conn
+	}
+	s.mu.RUnlock()
+	if sc == nil {
+		http.Error(w, "station offline", http.StatusBadGateway)
+		return
+	}
+
+	var respHeader http.Header
+	if protoHdr := r.Header.Get("Sec-WebSocket-Protocol"); protoHdr != "" {
+		firstProto := strings.TrimSpace(strings.Split(protoHdr, ",")[0])
+		if firstProto != "" {
+			respHeader = http.Header{"Sec-WebSocket-Protocol": []string{firstProto}}
+		}
+	}
+	ws, err := s.upgrader.Upgrade(w, r, respHeader)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+
+	wsCtx, wsCancel := context.WithCancel(r.Context())
+	defer wsCancel()
+
+	sid := randID()
+	sink := make(chan proto.WSMessage, 128)
+	s.wsProxyMu.Lock()
+	s.wsProxySinks[sid] = sink
+	s.wsProxyMu.Unlock()
+
+	closeStationWS := sync.OnceFunc(func() {
+		raw, _ := json.Marshal(proto.WSProxyClose{SessionID: sid})
+		_ = sc.Send(proto.WSMessage{Type: "ws_close", Payload: raw})
+	})
+	defer func() {
+		wsCancel()
+		closeStationWS()
+		s.wsProxyMu.Lock()
+		delete(s.wsProxySinks, sid)
+		s.wsProxyMu.Unlock()
+	}()
+
+	hdrs := map[string]string{}
+	if protoHdr := r.Header.Get("Sec-WebSocket-Protocol"); protoHdr != "" {
+		hdrs["Sec-WebSocket-Protocol"] = protoHdr
+	}
+	openRaw, _ := json.Marshal(proto.WSProxyOpen{
+		SessionID: sid,
+		Port:      port,
+		Path:      subPath,
+		Query:     r.URL.RawQuery,
+		Headers:   hdrs,
+	})
+	if err := sc.Send(proto.WSMessage{Type: "ws_open", Payload: openRaw}); err != nil {
+		return
+	}
+
+	var writeMu sync.Mutex
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case msg := <-sink:
+				switch msg.Type {
+				case "ws_out":
+					var f proto.WSProxyFrame
+					if json.Unmarshal(msg.Payload, &f) == nil {
+						data, err := base64.StdEncoding.DecodeString(f.DataB64)
+						if err != nil {
+							continue
+						}
+						mt := f.MessageType
+						if mt != websocket.BinaryMessage {
+							mt = websocket.TextMessage
+						}
+						writeMu.Lock()
+						_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+						err = ws.WriteMessage(mt, data)
+						writeMu.Unlock()
+						if err != nil {
+							return
+						}
+					}
+				case "ws_closed":
+					return
+				}
+			case <-wsCtx.Done():
+				return
+			}
+		}
+	}()
+
+	for {
+		mt, data, err := ws.ReadMessage()
+		if err != nil {
+			break
+		}
+		if mt != websocket.TextMessage && mt != websocket.BinaryMessage {
+			continue
+		}
+		raw, _ := json.Marshal(proto.WSProxyFrame{
+			SessionID:   sid,
+			MessageType: mt,
+			DataB64:     base64.StdEncoding.EncodeToString(data),
+		})
+		if err := sc.Send(proto.WSMessage{Type: "ws_in", Payload: raw}); err != nil {
+			break
+		}
+	}
+	wsCancel()
+	closeStationWS()
+	<-done
 }

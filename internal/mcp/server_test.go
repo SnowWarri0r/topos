@@ -41,11 +41,11 @@ func TestMCPProtocolInitializePingAndAnnotations(t *testing.T) {
 		t.Fatalf("ping failed: %+v", pingResp.Error)
 	}
 
-	// Verify all 7 tools exist and read-only tools carry readOnlyHint=true
+	// Verify all 8 tools exist and read-only tools carry readOnlyHint=true
 	listResp := srv.handle(rpcReq{JSONRPC: "2.0", ID: json.RawMessage(`3`), Method: "tools/list"})
 	tools := listResp.Result.(map[string]any)["tools"].([]map[string]any)
-	if len(tools) != 7 {
-		t.Fatalf("expected 7 MCP tools, got %d", len(tools))
+	if len(tools) != 8 {
+		t.Fatalf("expected 8 MCP tools, got %d", len(tools))
 	}
 	roTools := map[string]bool{
 		"topos_fleet_status":  false,

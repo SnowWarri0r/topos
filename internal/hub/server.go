@@ -75,6 +75,8 @@ type Server struct {
 	pendingRPC     map[string]chan proto.WSMessage
 	termMu         sync.Mutex
 	termSinks      map[string]chan proto.WSMessage
+	wsProxyMu      sync.Mutex
+	wsProxySinks   map[string]chan proto.WSMessage
 	watchMu        sync.Mutex
 	watches        map[string]*watchRuntime
 	watchSettle    time.Duration
@@ -118,6 +120,7 @@ func NewServer(cfg Config) (*Server, error) {
 		nodes:       make(map[string]*nodeState),
 		pendingRPC:     make(map[string]chan proto.WSMessage),
 		termSinks:      make(map[string]chan proto.WSMessage),
+		wsProxySinks:   make(map[string]chan proto.WSMessage),
 		watches:        make(map[string]*watchRuntime),
 		watchSettle:    defaultWatchSettle,
 		hopChains:      make(map[string]hopChainState),
@@ -140,6 +143,7 @@ func NewServer(cfg Config) (*Server, error) {
 			}
 		}
 		s.loadWatchesFromDB()
+		s.loadSettingsFromDB()
 	}
 	go s.maintenanceLoop()
 	return s, nil
@@ -245,6 +249,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/talk", s.withAuth(s.handleTalkList))
 	mux.HandleFunc("/api/talk/send", s.withAuth(s.handleTalkSend))
 	mux.HandleFunc("/api/talk/", s.withAuth(s.handleTalkAction))
+	mux.HandleFunc("/api/prefs", s.withAuth(s.handleUIPrefs))
+	mux.HandleFunc("/api/settings/alerts", s.withAuth(s.handleAlertSettings))
+	mux.HandleFunc("/api/transfer/file", s.withAuth(s.handleFileTransfer))
 	mux.HandleFunc("/preview/", s.withAuth(s.handlePortPreview))
 
 	// Embedded Web PWA
@@ -470,6 +477,18 @@ func (s *Server) handleStationWS(w http.ResponseWriter, r *http.Request) {
 				s.routeTermMsg(tc.SessionID, msg)
 			}
 
+		case "ws_out":
+			var wf proto.WSProxyFrame
+			if json.Unmarshal(msg.Payload, &wf) == nil {
+				s.routeWSProxyMsg(wf.SessionID, msg)
+			}
+
+		case "ws_closed":
+			var wc proto.WSProxyClose
+			if json.Unmarshal(msg.Payload, &wc) == nil {
+				s.routeWSProxyMsg(wc.SessionID, msg)
+			}
+
 		case "ping":
 			_ = sc.Send(proto.WSMessage{Type: "pong"})
 		}
@@ -480,6 +499,18 @@ func (s *Server) routeTermMsg(sid string, msg proto.WSMessage) {
 	s.termMu.Lock()
 	ch := s.termSinks[sid]
 	s.termMu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- msg:
+		default:
+		}
+	}
+}
+
+func (s *Server) routeWSProxyMsg(sid string, msg proto.WSMessage) {
+	s.wsProxyMu.Lock()
+	ch := s.wsProxySinks[sid]
+	s.wsProxyMu.Unlock()
 	if ch != nil {
 		select {
 		case ch <- msg:
@@ -767,6 +798,14 @@ func (s *Server) handleNodeSub(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 2 && parts[1] == "ports" {
 		s.handleNodePorts(w, r, parts[0])
+		return
+	}
+	if len(parts) == 2 && parts[1] == "clipboard" {
+		s.handleNodeClipboard(w, r, parts[0])
+		return
+	}
+	if len(parts) == 2 && parts[1] == "wol" {
+		s.handleNodeWoL(w, r, parts[0])
 		return
 	}
 	writeJSON(w, 404, map[string]string{"error": "not found"})

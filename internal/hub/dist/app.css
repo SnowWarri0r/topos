@@ -1447,3 +1447,45 @@ input:focus, textarea:focus, select:focus {
   color: var(--muted);
   font-family: var(--mono);
 }
+
+/* --- iOS Sheet Grabber & Settings Layout --- */
+.sheet-grabber {
+  width: 38px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 8px auto 2px;
+  flex-shrink: 0;
+  touch-action: none;
+}
+.modal-head {
+  touch-action: none;
+}
+.settings-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.settings-title {
+  font-weight: 700;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 12.5px;
+}
+.settings-row:first-of-type { border-top: none; }
+.settings-row input[type="number"],
+.settings-row input[type="time"] {
+  width: 110px;
+  text-align: right;
+  font-family: var(--mono);
+}

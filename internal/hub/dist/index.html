@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <title>Topos · Mesh Control</title>
   <link rel="stylesheet" href="/vendor/xterm.css" />
-  <link rel="stylesheet" href="/app.css?v=33" />
+  <link rel="stylesheet" href="/app.css?v=34" />
 </head>
 <body>
   <div id="app">
@@ -24,6 +24,7 @@
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end">
         <div class="top-stats" id="top-stats"></div>
+        <button class="btn btn-sm" id="settings-btn" title="Alert rules & Quiet Hours" style="display:inline-flex;align-items:center;padding:4px 8px"><svg class="ico-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         <button class="btn btn-sm" id="lang-toggle" title="Switch language">中文</button>
       </div>
     </header>
@@ -52,6 +53,7 @@
   <!-- Agent Terminal Drawer -->
   <div id="agent-modal" class="modal hidden">
     <div class="modal-sheet">
+      <div class="sheet-grabber" aria-hidden="true"></div>
       <div class="modal-head">
         <div style="min-width:0">
           <div class="modal-title" id="m-agent-title">Agent</div>
@@ -137,6 +139,7 @@
   <!-- Node Artifacts / Files Drawer -->
   <div id="files-modal" class="modal hidden">
     <div class="modal-sheet">
+      <div class="sheet-grabber" aria-hidden="true"></div>
       <div class="modal-head">
         <div style="min-width:0">
           <div class="modal-title" id="f-modal-title">Artifacts</div>
@@ -176,6 +179,7 @@
   <!-- Node Ports Preview Drawer -->
   <div id="ports-modal" class="modal hidden">
     <div class="modal-sheet" style="max-width:640px;height:78%">
+      <div class="sheet-grabber" aria-hidden="true"></div>
       <div class="modal-head">
         <div style="min-width:0">
           <div class="modal-title" id="p-modal-title">Live Port Preview</div>
@@ -187,6 +191,48 @@
         </div>
       </div>
       <div class="art-wrap" id="p-ports-wrap"></div>
+    </div>
+  </div>
+
+  <!-- Mesh Clipboard Drop Drawer -->
+  <div id="clip-modal" class="modal hidden">
+    <div class="modal-sheet" style="max-width:560px;height:66%">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="modal-head">
+        <div style="min-width:0">
+          <div class="modal-title" id="c-modal-title">Mesh Clipboard</div>
+          <div class="modal-sub" id="c-modal-sub"></div>
+        </div>
+        <div class="modal-head-actions">
+          <button class="btn btn-sm" id="c-modal-close">Close</button>
+        </div>
+      </div>
+      <div class="art-scroll" style="display:flex;flex-direction:column;gap:10px">
+        <textarea id="c-clip-text" rows="7" placeholder="Paste text or code to send to remote clipboard..." style="width:100%;font-family:var(--mono);font-size:13px"></textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary" id="c-clip-send">Send to Device</button>
+          <button type="button" class="btn" id="c-clip-pull">Pull from Device</button>
+          <button type="button" class="btn" id="c-clip-copy">Copy Locally</button>
+        </div>
+        <div class="muted" id="c-clip-status" style="font-size:12px"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alert Settings & Quiet Hours Drawer -->
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-sheet" style="max-width:620px;height:80%">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="modal-head">
+        <div style="min-width:0">
+          <div class="modal-title" id="s-modal-title">Alert Rules &amp; Quiet Hours</div>
+          <div class="modal-sub" id="s-modal-sub">Per-node thresholds synced in Hub SQLite</div>
+        </div>
+        <div class="modal-head-actions">
+          <button class="btn btn-sm" id="s-modal-close">Close</button>
+        </div>
+      </div>
+      <div class="art-scroll" id="s-modal-body"></div>
     </div>
   </div>
 
@@ -206,6 +252,6 @@
 
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/addon-fit.js"></script>
-  <script src="/app.js?v=33" type="module"></script>
+  <script src="/app.js?v=34" type="module"></script>
 </body>
 </html>

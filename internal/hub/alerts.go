@@ -24,6 +24,7 @@ type AlertConfig struct {
 type Alerter struct {
 	cfg      AlertConfig
 	mu       sync.Mutex
+	policy   proto.AlertPolicy
 	lastSent map[string]time.Time
 	client   *http.Client
 }
@@ -40,10 +41,89 @@ func NewAlerter(cfg AlertConfig) *Alerter {
 	}
 	cfg.UIURL = strings.TrimRight(strings.TrimSpace(cfg.UIURL), "/")
 	return &Alerter{
-		cfg:      cfg,
+		cfg: cfg,
+		policy: proto.AlertPolicy{
+			MinDiskFreeGB: cfg.MinDiskFreeGB,
+			MaxGPUTempC:   cfg.MaxGPUTempC,
+			QuietStart:    "23:00",
+			QuietEnd:      "08:00",
+			NodeOverrides: map[string]proto.NodeAlertOverride{},
+			WoLTargets:    map[string]proto.WoLTarget{},
+		},
 		lastSent: make(map[string]time.Time),
 		client:   &http.Client{Timeout: 5 * time.Second},
 	}
+}
+
+func (a *Alerter) GetPolicy() proto.AlertPolicy {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := a.policy
+	p.NodeOverrides = make(map[string]proto.NodeAlertOverride, len(a.policy.NodeOverrides))
+	for k, v := range a.policy.NodeOverrides {
+		p.NodeOverrides[k] = v
+	}
+	p.WoLTargets = make(map[string]proto.WoLTarget, len(a.policy.WoLTargets))
+	for k, v := range a.policy.WoLTargets {
+		p.WoLTargets[k] = v
+	}
+	return p
+}
+
+func (a *Alerter) SetPolicy(p proto.AlertPolicy) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if p.MinDiskFreeGB <= 0 {
+		p.MinDiskFreeGB = a.cfg.MinDiskFreeGB
+	}
+	if p.MaxGPUTempC <= 0 {
+		p.MaxGPUTempC = a.cfg.MaxGPUTempC
+	}
+	if p.QuietStart == "" {
+		p.QuietStart = "23:00"
+	}
+	if p.QuietEnd == "" {
+		p.QuietEnd = "08:00"
+	}
+	if p.NodeOverrides == nil {
+		p.NodeOverrides = map[string]proto.NodeAlertOverride{}
+	}
+	if p.WoLTargets == nil {
+		p.WoLTargets = map[string]proto.WoLTarget{}
+	}
+	a.policy = p
+}
+
+func parseHHMM(s string) (int, bool) {
+	parts := strings.Split(strings.TrimSpace(s), ":")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	var h, m int
+	if _, err := fmt.Sscanf(parts[0], "%d", &h); err != nil || h < 0 || h > 23 {
+		return 0, false
+	}
+	if _, err := fmt.Sscanf(parts[1], "%d", &m); err != nil || m < 0 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
+}
+
+func isWithinQuietHours(p proto.AlertPolicy, now time.Time) bool {
+	if !p.QuietEnabled {
+		return false
+	}
+	start, ok1 := parseHHMM(p.QuietStart)
+	end, ok2 := parseHHMM(p.QuietEnd)
+	if !ok1 || !ok2 || start == end {
+		return false
+	}
+	cur := now.Hour()*60 + now.Minute()
+	if start < end {
+		return cur >= start && cur < end
+	}
+	// Overnight window (e.g., 23:00 -> 08:00)
+	return cur >= start || cur < end
 }
 
 func (a *Alerter) AgentDeepLink(node, pane, view string) string {
@@ -136,7 +216,21 @@ func (a *Alerter) CheckSnapshot(node string, prevAgents []proto.AgentInfo, snap 
 	if len(watchedPanes) > 0 {
 		watched = watchedPanes[0]
 	}
-	if snap.Metrics.Disk.TotalGB > 0 && snap.Metrics.Disk.FreeGB < a.cfg.MinDiskFreeGB {
+	p := a.GetPolicy()
+	if isWithinQuietHours(p, time.Now()) {
+		return
+	}
+	minDisk := p.MinDiskFreeGB
+	maxGPU := p.MaxGPUTempC
+	if ov, ok := p.NodeOverrides[node]; ok {
+		if ov.MinDiskFreeGB > 0 {
+			minDisk = ov.MinDiskFreeGB
+		}
+		if ov.MaxGPUTempC > 0 {
+			maxGPU = ov.MaxGPUTempC
+		}
+	}
+	if snap.Metrics.Disk.TotalGB > 0 && snap.Metrics.Disk.FreeGB < minDisk {
 		a.Send(
 			"disk:"+node,
 			fmt.Sprintf("[Topos] Low disk on %s (%.1f GB free)", node, snap.Metrics.Disk.FreeGB),
@@ -145,7 +239,7 @@ func (a *Alerter) CheckSnapshot(node string, prevAgents []proto.AgentInfo, snap 
 		)
 	}
 	for _, g := range snap.Metrics.GPUs {
-		if g.TempC >= a.cfg.MaxGPUTempC {
+		if g.TempC >= maxGPU {
 			a.Send(
 				"gpu_temp:"+node,
 				fmt.Sprintf("[Topos] High GPU temp on %s (%.0f°C)", node, g.TempC),

@@ -114,6 +114,12 @@ CREATE TABLE IF NOT EXISTS agent_watches (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (node_name, pane_id)
 );
+
+CREATE TABLE IF NOT EXISTS kv_settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `); err != nil {
 		db.Close()
 		return nil, err
@@ -554,6 +560,24 @@ func (d *DB) ListAgentWatches() ([]proto.AgentWatch, error) {
 		out = append(out, w)
 	}
 	return out, nil
+}
+
+func (d *DB) GetSetting(key string) (string, error) {
+	var val string
+	err := d.sql.QueryRow(`SELECT value_json FROM kv_settings WHERE key = ?`, key).Scan(&val)
+	if err != nil {
+		return "", err
+	}
+	return val, nil
+}
+
+func (d *DB) SetSetting(key, valJSON string) error {
+	_, err := d.sql.Exec(`
+		INSERT INTO kv_settings(key, value_json, updated_at)
+		VALUES(?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at
+	`, key, valJSON, time.Now().UTC().Unix())
+	return err
 }
 
 func containsStr(list []string, target string) bool {

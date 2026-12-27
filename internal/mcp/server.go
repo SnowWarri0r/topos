@@ -158,7 +158,7 @@ func (s *Server) handle(req rpcReq) rpcResp {
 			Result: map[string]any{
 				"protocolVersion": negotiateProtocolVersion(req.Params),
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "topos", "version": "0.4.0"},
+				"serverInfo":      map[string]any{"name": "topos", "version": "0.5.0"},
 				"instructions":    instructions,
 			},
 		}
@@ -321,6 +321,21 @@ func toolDefinitions() []map[string]any {
 					"scope":   map[string]any{"type": "string", "enum": []string{"local", "project", "shared"}},
 					"project": map[string]any{"type": "string", "description": "Required when scope=project"},
 					"id":      map[string]any{"type": "string", "description": "Memory document ID to delete"},
+				},
+			},
+		},
+		{
+			"name":        "topos_send_file",
+			"description": "Transfer a local file (artifact, screenshot, build output, log, up to 24 MB) from this device to another online Topos node. Files land in ~/.topos/inbox/ by default unless dest_dir is specified.",
+			"annotations": actionTool,
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"to_node", "source_path"},
+				"properties": map[string]any{
+					"to_node":     map[string]any{"type": "string", "description": "Target online node name"},
+					"source_path": map[string]any{"type": "string", "description": "Absolute or ~/ path of the file on this device"},
+					"dest_dir":    map[string]any{"type": "string", "description": "Optional target directory on destination node (defaults to ~/.topos/inbox)"},
+					"filename":    map[string]any{"type": "string", "description": "Optional override filename on destination node"},
 				},
 			},
 		},
@@ -673,6 +688,26 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) (string, bool) {
 		}
 		q.Set("id", a.ID)
 		raw, err := s.hubRequest("DELETE", "/api/memories?"+q.Encode(), nil)
+		if err != nil {
+			return err.Error(), true
+		}
+		return string(raw), false
+
+	case "topos_send_file":
+		var a struct {
+			ToNode     string `json:"to_node"`
+			SourcePath string `json:"source_path"`
+			DestDir    string `json:"dest_dir"`
+			Filename   string `json:"filename"`
+		}
+		_ = json.Unmarshal(rawArgs, &a)
+		raw, err := s.hubRequest("POST", "/api/transfer/file", map[string]any{
+			"from_node": s.NodeName,
+			"path":      a.SourcePath,
+			"to_node":   a.ToNode,
+			"dest_dir":  a.DestDir,
+			"filename":  a.Filename,
+		})
 		if err != nil {
 			return err.Error(), true
 		}

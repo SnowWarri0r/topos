@@ -118,13 +118,13 @@ flowchart TB
 ### 1. Fleet Hardware Dashboard & Alerts
 - Real-time cards for every device with online status, OS/arch, mesh IP, uptime, CPU, RAM, multi-drive disk free space (all fixed drives on Windows/macOS/Linux with TB formatting), live network throughput, NVIDIA GPU stats, macOS battery/memory pressure, and EasyTier peer latencies.
 - Expandable **`1h / 6h / 24h / 7d` inline SVG trend sparklines** (CPU, Memory, GPU Util & GPU Temp) backed by pure-Go SQLite (`modernc.org/sqlite`), plus on-demand **Top 5 CPU / RAM / VRAM process inspection**.
-- Automatic edge-triggered **[ntfy](https://ntfy.sh/)** push alerts (with cooldown) when disk drops below threshold, GPU overheats, an agent enters `blocked` waiting for input, or a protected device receives a cross-machine agent call.
+- Automatic edge-triggered **[ntfy](https://ntfy.sh/)** push alerts with **Web-editable per-node disk/GPU thresholds, Quiet Hours (Do Not Disturb)**, and one-tap **Wake-on-LAN** for offline LAN machines (auto-detecting primary LAN MAC addresses).
 - **Per-Session Watch Alerts**: Tap the bell icon on any agent card or terminal header to arm completion (`working → idle`, with a 6s anti-flap debounce) and `blocked` notifications — automatically enriched with the last few lines of terminal output, clickable `ntfy` deep links (`Terminal` & `Artifacts` action buttons), and floating in-app SSE toasts.
 
 ### 2. Multi-Machine Agent Terminals (`Herdr` + `tmux` · `Live PTY` + `Artifacts Preview`)
-- **Works with Herdr, `tmux`, or both simultaneously** (`--backend auto`): automatically merges `herdr` panes/tabs and `tmux` sessions/windows, collapses multi-tab workspaces into clean cards with **instant search, star-pinning to top, Active/Watched filter**, an in-modal **Tab Switcher**, a **Hide Shell** toggle, and a remote **`+ New` session launcher**.
-- **Native Live PTY on All 3 OSes** (macOS / Linux via `herdr terminal attach --takeover` or `tmux attach-session`; Windows via native `herdr terminal session control` NDJSON bridge): connects offline `xterm.js` over WebSocket with automatic mobile reconnect, **Quick Prompt Snippets drawer**, **one-tap Copy Recent Output**, and smooth iOS spring sheet transitions.
-- **Session-Isolated Artifacts & Live Dev Port Preview**: Switch to **Artifacts** right inside any terminal (keeping Live PTY connected in the background) or click **Files / Ports** on any Fleet node. Automatically isolates each session's outputs by agent (`agy`, `claude`, `codex`, + terminal fallback) and auto-discovers local listening dev ports (`5173`, `3000`, `8080`, etc.) to reverse-proxy them cleanly under `/preview/{node}/{port}/` (with automatic HTML/JS/CSS root-path rewriting for Vite & modern web apps).
+- **Works with Herdr, `tmux`, or both simultaneously** (`--backend auto`): automatically merges `herdr` panes/tabs and `tmux` sessions/windows, collapses multi-tab workspaces into clean cards with **instant search, Hub-synced star-pinning & custom snippets, Active/Watched filter**, an in-modal **Tab Switcher**, a **Hide Shell** toggle, and a remote **`+ New` session launcher**.
+- **Native Live PTY on All 3 OSes** (macOS / Linux via `herdr terminal attach --takeover` or `tmux attach-session`; Windows via native `herdr terminal session control` NDJSON bridge): connects offline `xterm.js` over WebSocket with automatic mobile reconnect, **Hub-synced Quick Prompt Snippets drawer**, **one-tap Copy Recent Output**, **Mesh Clipboard push/pull**, and iOS-style swipe-down-to-dismiss drawers & swipe-up notification banners.
+- **Session-Isolated Artifacts & Live HTTP + WebSocket Port Preview**: Switch to **Artifacts** right inside any terminal (keeping Live PTY connected in the background) or click **Files / Ports / Clip** on any Fleet node. Automatically isolates each session's outputs by agent (`agy`, `claude`, `codex`, + terminal fallback) and auto-discovers local listening dev ports (`5173`, `3000`, `8080`, etc.) to reverse-proxy both **HTTP and WebSocket (Vite HMR & live apps)** under `/preview/{node}/{port}/`.
 - **Mobile & Trackpad Scrollback + Multi-Line Input + Multi-Image Upload**: Translates vertical phone swipes and trackpad scrolling into SGR mouse-wheel sequences, resizes cleanly above mobile soft keyboards (`visualViewport`), features an auto-growing multi-line textarea with caret tracking and bracketed paste, one-tap `Tab`, `Esc`, `Ctrl+C`, `Alt+M` (`agy`), `Shift+Tab`, `Ctrl+Enter` (`codex` / `claude`), and `End`/`Up`/`Dn` keys, plus multi-photo upload / clipboard paste directly to `~/.topos/uploads/`.
 - **Fast Diffed ANSI Snapshot Mode & Offline PWA Cache**: Full 16/256/24-bit RGB ANSI renderer defaulting to 400-line `History` scrollback, bundled offline Nerd Font + Noto Symbols (zero tofu boxes), and a Cache-First Service Worker (`/sw.js`) for instant mobile cold starts.
 
@@ -138,11 +138,12 @@ Topos **never scans or uploads** existing agent memory directories (`~/.claude/p
 | **`shared`** | `~/mesh-memory/shared/` | Synced across all stations & mobile PWA | Universal preferences, cross-device scratch notes |
 
 ### 4. Guarded Agent-to-Agent Collaboration (`toposd mcp`)
-Expose 7 MCP tools (with `readOnlyHint` annotations for low-friction auto-approval) to **Claude Code**, **Codex**, and **Antigravity CLI (`agy`)** via `toposd mcp`:
+Expose 8 MCP tools (with `readOnlyHint` annotations for low-friction auto-approval) to **Claude Code**, **Codex**, and **Antigravity CLI (`agy`)** via `toposd mcp`:
 - `topos_fleet_status` — compact overview of devices' live CPU/RAM/Disks/GPU and online Herdr / `tmux` sessions
 - `topos_agent_read` — read clean plain-text terminal history from any pane across the mesh
 - `topos_ask_agent` — dispatch a message/task to an agent on another device (supports fuzzy workspace/agent-type targets and async `wait=false`)
 - `topos_talk_history` — inspect cross-machine task delivery, approval status, and replies
+- `topos_send_file` — transfer artifacts, screenshots, logs, or build outputs (up to 24 MB) directly to another online node's `~/.topos/inbox/` (honoring protected-node isolation)
 - `topos_memory_search` / `topos_memory_write` / `topos_memory_delete` — query (FTS5 + `project` filter), write (optimistic-locking `base_revision`), and clean up scoped memories while honoring Project ACLs
 
 Built-in safety valves:
