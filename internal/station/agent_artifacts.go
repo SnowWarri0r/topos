@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SnowWarri0r/topos/internal/proto"
 	"github.com/SnowWarri0r/topos/internal/tmux"
@@ -138,6 +140,14 @@ func (c *artifactCollector) addFile(rawPath, relPath, source string) {
 		}
 	}
 	fi, err := os.Stat(p)
+	if err != nil && strings.Contains(p, "%") {
+		if unesc, uerr := url.PathUnescape(p); uerr == nil && unesc != p {
+			if fi2, err2 := os.Stat(unesc); err2 == nil {
+				p = unesc
+				fi, err = fi2, nil
+			}
+		}
+	}
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
 		return
 	}
@@ -463,6 +473,216 @@ func (d *Daemon) collectAgentArtifacts(ctx context.Context, req proto.AgentArtif
 	})
 }
 
+func extractTerminalFingerprints(termText string) []string {
+	if termText == "" {
+		return nil
+	}
+	lines := strings.Split(termText, "\n")
+	seen := make(map[string]bool)
+	var out []string
+	trimChars := " \t\r│┃─━╭╮╰╯┌┐└┘├┤┬┴┼•›▸❯◆◇▪-*"
+	for i := len(lines) - 1; i >= 0 && len(out) < 12; i-- {
+		line := strings.Trim(lines[i], trimChars)
+		// Strip trailing sidebar/box-drawing text (e.g. "│ ⌃x s focus sidebar")
+		if idx := strings.IndexAny(line, "│┃"); idx >= 0 {
+			line = strings.Trim(line[:idx], trimChars)
+		}
+		line = strings.ReplaceAll(line, "**", "")
+		line = strings.ReplaceAll(line, "__", "")
+		line = strings.TrimSpace(line)
+		rc := utf8.RuneCountInString(line)
+		if rc < 8 || rc > 240 {
+			continue
+		}
+		low := strings.ToLower(line)
+		if strings.Contains(low, "ask codex to do anything") ||
+			strings.Contains(low, "for shortcuts") ||
+			strings.Contains(low, "for agents") ||
+			strings.Contains(low, "focus sidebar") ||
+			strings.Contains(low, "esc to interrupt") ||
+			strings.Contains(low, "shift+tab") ||
+			strings.Contains(low, "warning · f2") ||
+			strings.HasPrefix(low, "worked for ") ||
+			strings.HasPrefix(low, "ctrl+") {
+			continue
+		}
+		if seen[line] {
+			continue
+		}
+		seen[line] = true
+		out = append(out, line)
+	}
+	return out
+}
+
+func scoreSessionLogTail(path string, fps []string) (hits int, score int) {
+	if path == "" || len(fps) == 0 {
+		return 0, 0
+	}
+	tail := readFileTailString(path, 1<<20)
+	if tail == "" {
+		return 0, 0
+	}
+	for _, fp := range fps {
+		if strings.Contains(tail, fp) {
+			hits++
+			score += utf8.RuneCountInString(fp)
+			continue
+		}
+		// Fallback for long lines wrapped across terminal columns: match leading 24 runes
+		runes := []rune(fp)
+		if len(runes) > 28 {
+			prefix := string(runes[:24])
+			if strings.Contains(tail, prefix) {
+				hits++
+				score += 24
+			}
+		}
+	}
+	return hits, score
+}
+
+func recentSessionLogs(home, agentKind string, maxFiles int) []string {
+	if home == "" || maxFiles <= 0 {
+		return nil
+	}
+	type cand struct {
+		path  string
+		mtime int64
+	}
+	var list []cand
+	deadline := time.Now().Add(1200 * time.Millisecond)
+
+	switch agentKind {
+	case "codex":
+		root := filepath.Join(home, ".codex", "sessions")
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || time.Now().After(deadline) {
+				return nil
+			}
+			if !d.IsDir() && strings.HasSuffix(d.Name(), ".jsonl") {
+				if fi, serr := d.Info(); serr == nil && fi.Size() > 0 {
+					list = append(list, cand{path: p, mtime: fi.ModTime().UnixNano()})
+				}
+			}
+			return nil
+		})
+	case "claude", "claude-code":
+		root := filepath.Join(home, ".claude", "projects")
+		projDirs, err := os.ReadDir(root)
+		if err == nil {
+			for _, pd := range projDirs {
+				if !pd.IsDir() || time.Now().After(deadline) {
+					continue
+				}
+				entries, err := os.ReadDir(filepath.Join(root, pd.Name()))
+				if err != nil {
+					continue
+				}
+				for _, de := range entries {
+					if de.IsDir() || !strings.HasSuffix(de.Name(), ".jsonl") {
+						continue
+					}
+					p := filepath.Join(root, pd.Name(), de.Name())
+					if fi, serr := de.Info(); serr == nil && fi.Size() > 0 {
+						list = append(list, cand{path: p, mtime: fi.ModTime().UnixNano()})
+					}
+				}
+			}
+		}
+	case "agy", "antigravity":
+		for _, sub := range []string{"antigravity-cli", "antigravity"} {
+			root := filepath.Join(home, ".gemini", sub, "brain")
+			dirs, err := os.ReadDir(root)
+			if err != nil {
+				continue
+			}
+			for _, de := range dirs {
+				if !de.IsDir() || time.Now().After(deadline) {
+					continue
+				}
+				p := filepath.Join(root, de.Name(), ".system_generated", "logs", "transcript.jsonl")
+				if fi, serr := os.Stat(p); serr == nil && fi.Size() > 0 {
+					list = append(list, cand{path: p, mtime: fi.ModTime().UnixNano()})
+				}
+			}
+		}
+	}
+
+	sort.Slice(list, func(i, j int) bool { return list[i].mtime > list[j].mtime })
+	if len(list) > maxFiles {
+		list = list[:maxFiles]
+	}
+	out := make([]string, 0, len(list))
+	for _, c := range list {
+		out = append(out, c.path)
+	}
+	return out
+}
+
+func matchSessionLogByFingerprints(candidates, fps []string) string {
+	if len(candidates) == 0 || len(fps) == 0 {
+		return ""
+	}
+	bestPath := ""
+	bestHits := 0
+	bestScore := 0
+	for _, p := range candidates {
+		hits, score := scoreSessionLogTail(p, fps)
+		if hits > bestHits || (hits == bestHits && score > bestScore) {
+			bestHits = hits
+			bestScore = score
+			bestPath = p
+		}
+	}
+	if bestHits >= 2 || bestScore >= 16 {
+		return bestPath
+	}
+	return ""
+}
+
+func resolveSessionLog(home, agentKind, cwd, sessionID string, fps []string) (logPath string, resolvedID string) {
+	resolvedID = sessionID
+	switch agentKind {
+	case "agy", "antigravity":
+		if brainDir := findAgyBrainDir(home, sessionID); brainDir != "" {
+			logPath = filepath.Join(brainDir, ".system_generated", "logs", "transcript.jsonl")
+		}
+	case "claude", "claude-code":
+		logPath = findClaudeSessionLog(home, cwd, sessionID)
+	case "codex":
+		logPath = findCodexSessionLog(home, sessionID)
+	}
+
+	if len(fps) == 0 {
+		return logPath, resolvedID
+	}
+
+	// Verify sessionID log against visible terminal output; if missing or mismatched
+	// (e.g. multiple sessions sharing $HOME cwd), auto-discover the real session log.
+	idHits, _ := scoreSessionLogTail(logPath, fps)
+	if logPath == "" || idHits == 0 {
+		if matched := matchSessionLogByFingerprints(recentSessionLogs(home, agentKind, 20), fps); matched != "" {
+			logPath = matched
+			switch agentKind {
+			case "agy", "antigravity":
+				// .../.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl
+				resolvedID = filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(matched))))
+			case "claude", "claude-code":
+				resolvedID = strings.TrimSuffix(filepath.Base(matched), ".jsonl")
+			case "codex":
+				base := strings.TrimSuffix(filepath.Base(matched), ".jsonl")
+				if parts := strings.Split(base, "-"); len(parts) >= 5 {
+					resolvedID = strings.Join(parts[len(parts)-5:], "-")
+				} else {
+					resolvedID = base
+				}
+			}
+		}
+	}
+	return logPath, resolvedID
+}
+
 func collectAgentArtifactsWithHome(ctx context.Context, home string, req proto.AgentArtifactsReq, readTerm func(context.Context, string) string) (proto.AgentArtifactsResp, error) {
 	limit := req.Limit
 	if limit <= 0 || limit > 200 {
@@ -478,20 +698,36 @@ func collectAgentArtifactsWithHome(ctx context.Context, home string, req proto.A
 	col := newArtifactCollector(home, filter)
 	sessionDir := ""
 
+	// Read live terminal buffer first so we can both extract literal paths AND
+	// fingerprint-match the true session log when Herdr omits or mismatches session_id
+	// (e.g. multiple Codex/Claude panes sharing $HOME or OSC 8 hyperlinks stripped from plain text).
+	termText := ""
+	if readTerm != nil && req.PaneID != "" {
+		termText = readTerm(ctx, req.PaneID)
+	}
+	fps := extractTerminalFingerprints(termText)
+
 	// 1. Agent-specific isolated artifact locations & session logs
 	switch agentKind {
 	case "agy", "antigravity":
+		logPath, resolvedID := resolveSessionLog(home, agentKind, req.Cwd, sessionID, fps)
+		sessionID = resolvedID
 		if brainDir := findAgyBrainDir(home, sessionID); brainDir != "" {
 			sessionDir = brainDir
 			col.walkAgyBrainDir(brainDir)
-			// Also scan tail of this session's transcript for files written outside brain/
-			tPath := filepath.Join(brainDir, ".system_generated", "logs", "transcript.jsonl")
-			if tail := readFileTailString(tPath, agyLogTailBytes); tail != "" {
+			if logPath == "" {
+				logPath = filepath.Join(brainDir, ".system_generated", "logs", "transcript.jsonl")
+			}
+		}
+		if logPath != "" {
+			if tail := readFileTailString(logPath, agyLogTailBytes); tail != "" {
 				col.scanTextForPaths(tail, "session")
 			}
 		}
 	case "claude", "claude-code":
-		if logPath := findClaudeSessionLog(home, req.Cwd, sessionID); logPath != "" {
+		logPath, resolvedID := resolveSessionLog(home, agentKind, req.Cwd, sessionID, fps)
+		sessionID = resolvedID
+		if logPath != "" {
 			if tail := readFileTailString(logPath, sessionLogTailBytes); tail != "" {
 				col.scanTextForPaths(tail, "session")
 			}
@@ -512,7 +748,9 @@ func collectAgentArtifactsWithHome(ctx context.Context, home string, req proto.A
 			}
 		}
 	case "codex":
-		if logPath := findCodexSessionLog(home, sessionID); logPath != "" {
+		logPath, resolvedID := resolveSessionLog(home, agentKind, req.Cwd, sessionID, fps)
+		sessionID = resolvedID
+		if logPath != "" {
 			if tail := readFileTailString(logPath, sessionLogTailBytes); tail != "" {
 				col.scanTextForPaths(tail, "session")
 			}
@@ -525,11 +763,9 @@ func collectAgentArtifactsWithHome(ctx context.Context, home string, req proto.A
 		}
 	}
 
-	// 2. Live terminal buffer path extraction (works for ALL agents & sessions without session_id)
-	if readTerm != nil && req.PaneID != "" {
-		if termText := readTerm(ctx, req.PaneID); termText != "" {
-			col.scanTextForPaths(termText, "terminal")
-		}
+	// 2. Live terminal buffer literal path extraction
+	if termText != "" {
+		col.scanTextForPaths(termText, "terminal")
 	}
 
 	detectedDirs := col.topDetectedDirs(req.Cwd, 4)

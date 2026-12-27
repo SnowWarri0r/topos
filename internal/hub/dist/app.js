@@ -1863,6 +1863,23 @@ async function startPTY(node, pane, isRetry = false) {
     customGlyphs: true,
     cursorBlink: true,
     scrollback: 2000,
+    linkHandler: {
+      allowNonHttpProtocols: true,
+      activate(_ev, uri) {
+        if (!uri) return;
+        if (/^file:\/\//i.test(uri)) {
+          let p = uri.replace(/^file:\/\//i, "");
+          if (/^\/[A-Za-z]:\//.test(p)) p = p.slice(1);
+          try { p = decodeURIComponent(p); } catch {}
+          p = p.replace(/#L?\d+(?:-L?\d+)?$/i, "");
+          if (p) openRemotePathPreview(node, p);
+          return;
+        }
+        if (/^https?:\/\//i.test(uri)) {
+          window.open(uri, "_blank", "noopener,noreferrer");
+        }
+      },
+    },
     theme: {
       background: "#07090e",
       foreground: "#d6deeb",
@@ -3003,6 +3020,32 @@ async function renderPreviewStage() {
       <div class="muted" style="font-size:12px;text-align:center">${t("artUnsupported")}</div>
       <a class="btn btn-primary" href="${esc(dlUrl)}" download="${esc(entry.name)}">${t("artDownload")} (${fmtBytes(entry.size)})</a>
     </div>`;
+}
+
+function inferRemotePreviewKind(path) {
+  const m = String(path || "").toLowerCase().match(/\.([a-z0-9]+)$/);
+  const ext = m ? m[1] : "";
+  if (["png", "jpg", "jpeg", "webp", "gif", "svg", "avif", "bmp", "ico"].includes(ext)) return "image";
+  if (["mp4", "webm", "mov", "m4v", "mkv", "ogv"].includes(ext)) return "video";
+  if (["mp3", "wav", "m4a", "ogg", "opus", "flac", "aac"].includes(ext)) return "audio";
+  if (ext === "pdf") return "pdf";
+  if (ext === "html" || ext === "htm") return "html";
+  if (ext === "md" || ext === "markdown") return "markdown";
+  return "text";
+}
+
+function openRemotePathPreview(node, remotePath) {
+  const clean = String(remotePath || "").trim();
+  if (!node || !clean) return;
+  const parts = clean.split(/[\\/]/);
+  const name = parts[parts.length - 1] || clean;
+  openArtifactPreview(node, [{
+    name,
+    path: clean,
+    rel_path: clean,
+    kind: inferRemotePreviewKind(clean),
+    size: 0,
+  }], 0);
 }
 
 function openArtifactPreview(node, entries, idx) {

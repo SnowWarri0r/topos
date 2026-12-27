@@ -131,3 +131,76 @@ func TestCollectClaudeAndCodexSessionArtifacts(t *testing.T) {
 		t.Fatalf("expected only preview.html for codex session, got %+v", respX.Entries)
 	}
 }
+
+func TestCollectCodexArtifactsByTerminalFingerprint(t *testing.T) {
+	home := t.TempDir()
+	mustWrite := func(rel string, data string) string {
+		t.Helper()
+		full := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+
+	gifPath := mustWrite("demo-rl/all-32.gif", "GIF89a-data")
+	mp4Path := mustWrite("demo-rl/full-run.mp4", "mp4-data")
+	otherPng := mustWrite("other-proj/other.png", "other-png")
+
+	// Session 1: actual session whose terminal only displays OSC 8 link labels (no literal paths)
+	mustWrite(".codex/sessions/2026/12/27/rollout-2026-12-27T19-29-48-11111111-2222-3333-4444-555555555555.jsonl",
+		`{"text":"录好了！实机重新验证，一命通关 32 关，零死亡。\n- [全程通关 GIF](file://`+filepath.ToSlash(gifPath)+`)\n- [完整实机录像 MP4](file://`+filepath.ToSlash(mp4Path)+`)\n全部由神经网络实时控制模拟器录制。"}`)
+
+	// Session 2: another codex session sharing $HOME
+	mustWrite(".codex/sessions/2026/12/27/rollout-2026-12-27T19-30-00-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl",
+		`{"text":"Finished unrelated work at `+filepath.ToSlash(otherPng)+`"}`)
+
+	termOut := `
+• 录好了！实机重新验证，一命通关 32 关，零死亡。
+
+  • 全程通关 GIF
+  • 完整实机录像 MP4
+
+  全部由神经网络实时控制模拟器录制。
+› Ask Codex to do anything
+`
+
+	// Case A: empty session_id (Herdr omitted it) -> matched via terminal fingerprint
+	respEmpty, err := collectAgentArtifactsWithHome(context.Background(), home, proto.AgentArtifactsReq{
+		PaneID:    "wW:p1",
+		Agent:     "codex",
+		SessionID: "",
+		Cwd:       home,
+	}, func(context.Context, string) string { return termOut })
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, e := range respEmpty.Entries {
+		got[e.Name] = true
+	}
+	if !got["all-32.gif"] || !got["full-run.mp4"] || got["other.png"] {
+		t.Fatalf("expected all-32.gif and full-run.mp4 only (empty sid), got %+v (sid=%q)", respEmpty.Entries, respEmpty.SessionID)
+	}
+
+	// Case B: mismatched session_id (Herdr attached session 2 to pane 1) -> corrected via terminal fingerprint
+	respWrong, err := collectAgentArtifactsWithHome(context.Background(), home, proto.AgentArtifactsReq{
+		PaneID:    "wW:p1",
+		Agent:     "codex",
+		SessionID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+		Cwd:       home,
+	}, func(context.Context, string) string { return termOut })
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotWrong := map[string]bool{}
+	for _, e := range respWrong.Entries {
+		gotWrong[e.Name] = true
+	}
+	if !gotWrong["all-32.gif"] || !gotWrong["full-run.mp4"] || gotWrong["other.png"] {
+		t.Fatalf("expected fingerprint override for mismatched sid, got %+v (sid=%q)", respWrong.Entries, respWrong.SessionID)
+	}
+}
