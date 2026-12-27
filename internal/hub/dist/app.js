@@ -2826,6 +2826,14 @@ function nodeFileURL(node, filePath, download = false) {
   return `/api/nodes/${encodeURIComponent(node)}/file?${qs.toString()}`;
 }
 
+// Path-hierarchical file URL so HTML artifacts resolve relative <img>/<link>/<script> assets natively
+function nodeFSURL(node, filePath) {
+  const norm = String(filePath || "").replace(/\\/g, "/");
+  const trimmed = norm.startsWith("/") ? norm.slice(1) : norm;
+  const encoded = trimmed.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+  return `/api/fs/${encodeURIComponent(node)}/${encoded}`;
+}
+
 function renderMarkdownSafe(md) {
   const blocks = [];
   const placeholder = (html) => {
@@ -2956,7 +2964,8 @@ async function renderPreviewStage() {
   }
 
   if (entry.kind === "html") {
-    stage.innerHTML = `<iframe class="pv-iframe" sandbox="allow-scripts" src="${esc(url)}"></iframe>`;
+    const htmlUrl = nodeFSURL(previewState.node, entry.path);
+    stage.innerHTML = `<iframe class="pv-iframe" sandbox="allow-scripts" src="${esc(htmlUrl)}"></iframe>`;
     return;
   }
 

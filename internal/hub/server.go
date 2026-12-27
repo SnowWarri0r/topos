@@ -241,6 +241,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/events", s.withAuth(s.handleSSE))
 	mux.HandleFunc("/api/fleet", s.withAuth(s.handleFleet))
 	mux.HandleFunc("/api/nodes/", s.withAuth(s.handleNodeSub))
+	mux.HandleFunc("/api/fs/", s.withAuth(s.handleFSPath))
 	mux.HandleFunc("/api/agents", s.withAuth(s.handleAgentsList))
 	mux.HandleFunc("/api/agents/", s.withAuth(s.handleAgentAction))
 	mux.HandleFunc("/api/watches", s.withAuth(s.handleWatches))

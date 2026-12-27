@@ -177,17 +177,46 @@ func setSafeFileHeaders(w http.ResponseWriter, meta proto.FileReadResp, download
 	}
 }
 
-func (s *Server) handleNodeFileServe(w http.ResponseWriter, r *http.Request, nodeName string) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET or HEAD required"})
+// handleFSPath serves /api/fs/{node}/{remotePath...} using real URL path segments so
+// HTML artifacts (e.g. gallery index.html) can resolve relative <img>, <link>, <script>,
+// and <a> assets cleanly inside the preview iframe.
+func (s *Server) handleFSPath(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/fs/")
+	slash := strings.IndexByte(rest, '/')
+	if slash <= 0 || slash >= len(rest)-1 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "expected /api/fs/{node}/{path}"})
 		return
 	}
+	nodeName := rest[:slash]
+	rawPath := rest[slash+1:]
+	if nodeName == "" || rawPath == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "node and path required"})
+		return
+	}
+	// Preserve Windows drive paths (e.g. C:/Users/...) while prefixing Unix paths with "/"
+	filePath := rawPath
+	if !(len(rawPath) >= 2 && ((rawPath[0] >= 'A' && rawPath[0] <= 'Z') || (rawPath[0] >= 'a' && rawPath[0] <= 'z')) && rawPath[1] == ':') {
+		filePath = "/" + rawPath
+	}
+	download := r.URL.Query().Get("download") == "1" || r.URL.Query().Get("download") == "true"
+	s.serveNodeFilePath(w, r, nodeName, filePath, download)
+}
+
+func (s *Server) handleNodeFileServe(w http.ResponseWriter, r *http.Request, nodeName string) {
 	filePath := strings.TrimSpace(r.URL.Query().Get("path"))
 	if filePath == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path query param required"})
 		return
 	}
 	download := r.URL.Query().Get("download") == "1" || r.URL.Query().Get("download") == "true"
+	s.serveNodeFilePath(w, r, nodeName, filePath, download)
+}
+
+func (s *Server) serveNodeFilePath(w http.ResponseWriter, r *http.Request, nodeName, filePath string, download bool) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET or HEAD required"})
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
