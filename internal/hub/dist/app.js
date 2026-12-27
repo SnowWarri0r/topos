@@ -193,6 +193,12 @@ const I18N = {
     usageEmpty: "No token usage records collected yet. Stations sync incrementally every 60s.",
     usageReqs: "reqs",
     usageDetails: "Details →",
+    usageOutLbl: "out",
+    usageInLbl: "in",
+    usageCacheReadLbl: "cache read",
+    usageCacheWriteLbl: "cache write",
+    usageCacheLbl: "cache",
+    usageOfTotal: "of total",
   },
   zh: {
     langBtn: "EN",
@@ -388,6 +394,12 @@ const I18N = {
     usageEmpty: "暂未采集到 Token 记录，各节点每 60 秒自动增量上报，可点击右上角刷新立即同步。",
     usageReqs: "次调用",
     usageDetails: "明细 →",
+    usageOutLbl: "输出",
+    usageInLbl: "输入",
+    usageCacheReadLbl: "缓存读",
+    usageCacheWriteLbl: "缓存写",
+    usageCacheLbl: "缓存命中",
+    usageOfTotal: "占比",
   },
 };
 
@@ -882,7 +894,7 @@ function renderFleet() {
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">
         <strong style="font-size:13px">${t("usageTitle")} (${t("usage7d")})</strong>
         <span class="pill pill-blue">${fmtTokens(u.total_tokens)}</span>
-        <span class="muted" style="font-family:var(--mono);font-size:11.5px">out ${fmtTokens(u.output_tokens)} · cache ${(u.cache_hit_rate || 0).toFixed(1)}% · ${u.requests || 0} ${t("usageReqs")}</span>
+        <span class="muted" style="font-family:var(--mono);font-size:11.5px">${t("usageOutLbl")} ${fmtTokens(u.output_tokens)} · ${t("usageCacheLbl")} ${(u.cache_hit_rate || 0).toFixed(1)}% · ${u.requests || 0} ${t("usageReqs")}</span>
       </div>
       <span style="color:var(--blue);font-size:12px;font-weight:600;flex-shrink:0">${t("usageDetails")}</span>
     </div>` : "";
@@ -3590,7 +3602,7 @@ async function renderUsageModal(days = state.usageDays, forceRefresh = false) {
             <div style="font-family:var(--mono);font-weight:700">${fmtTokens(x.total_tokens)}</div>
           </div>
           <div class="bar"><i style="width:${pct}%"></i></div>
-          <div class="usage-rank-meta">out ${fmtTokens(x.output_tokens)} · in ${fmtTokens(x.input_tokens)} · cache ${fmtTokens(x.cache_read)}${x.cache_write ? ` (+${fmtTokens(x.cache_write)} w)` : ""} · ${(x.cache_hit_rate || 0).toFixed(1)}% · ${x.requests || 0} ${t("usageReqs")}</div>
+          <div class="usage-rank-meta">${t("usageOutLbl")} ${fmtTokens(x.output_tokens)} · ${t("usageInLbl")} ${fmtTokens(x.input_tokens)} · ${t("usageCacheReadLbl")} ${fmtTokens(x.cache_read)}${x.cache_write ? ` · ${t("usageCacheWriteLbl")} ${fmtTokens(x.cache_write)}` : ""} · ${(x.cache_hit_rate || 0).toFixed(1)}% · ${x.requests || 0} ${t("usageReqs")}</div>
         </div>`;
       }).join("");
 
@@ -3611,17 +3623,17 @@ async function renderUsageModal(days = state.usageDays, forceRefresh = false) {
           <div class="usage-kpi">
             <div class="usage-kpi-lbl">${t("usageOutput")}</div>
             <div class="usage-kpi-val" style="color:var(--green)">${fmtTokens(tot.output_tokens)}</div>
-            <div class="usage-kpi-sub">${((tot.output_tokens || 0) * 100 / Math.max(1, tot.total_tokens)).toFixed(2)}% of total</div>
+            <div class="usage-kpi-sub">${((tot.output_tokens || 0) * 100 / Math.max(1, tot.total_tokens)).toFixed(2)}% ${t("usageOfTotal")}</div>
           </div>
           <div class="usage-kpi">
             <div class="usage-kpi-lbl">${t("usageInput")}</div>
             <div class="usage-kpi-val">${fmtTokens(tot.input_tokens)}</div>
-            <div class="usage-kpi-sub">write ${fmtTokens(tot.cache_write)}</div>
+            <div class="usage-kpi-sub">${t("usageCacheWriteLbl")} ${fmtTokens(tot.cache_write)}</div>
           </div>
           <div class="usage-kpi">
             <div class="usage-kpi-lbl">${t("usageCacheHit")}</div>
             <div class="usage-kpi-val" style="color:var(--purple)">${(tot.cache_hit_rate || 0).toFixed(1)}%</div>
-            <div class="usage-kpi-sub">read ${fmtTokens(tot.cache_read)}</div>
+            <div class="usage-kpi-sub">${t("usageCacheReadLbl")} ${fmtTokens(tot.cache_read)}</div>
           </div>
         </div>
 
