@@ -273,6 +273,10 @@ func mapTmuxKey(key string) string {
 		return "Left"
 	case "right":
 		return "Right"
+	case "shift+left", "s-left":
+		return "S-Left"
+	case "shift+right", "s-right":
+		return "S-Right"
 	case "tab":
 		return "Tab"
 	case "shift+tab", "s-tab", "btab":
