@@ -1283,10 +1283,7 @@ function renderTalkFeedHTML() {
                   <span>· ${new Date(m.created_at).toLocaleTimeString()}</span>
                   <span class="pill ${msc}" style="padding:1px 6px;font-size:10px">${esc(m.status)}</span>
                 </div>
-                <div class="bubble-box">
-                  <div>${esc(m.content)}</div>
-                  ${renderTalkReplyHTML(m)}
-                </div>
+                <div class="bubble-box"><div class="bubble-text">${esc((m.content || "").trim())}</div>${renderTalkReplyHTML(m)}</div>
               </div>`;
             }).join("")}
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px">

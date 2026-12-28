@@ -1420,34 +1420,40 @@ input:focus, textarea:focus, select:focus {
 .bubble-row {
   display: flex;
   flex-direction: column;
-  max-width: 92%;
+  width: 100%;
+  max-width: 100%;
 }
-.bubble-row.left { align-self: flex-start; }
-.bubble-row.right { align-self: flex-end; align-items: flex-end; }
+.bubble-row.left { align-self: stretch; }
+.bubble-row.right { align-self: stretch; }
 .bubble-meta {
   font-size: 10.5px;
   color: var(--muted);
   font-family: var(--mono);
-  margin-bottom: 3px;
+  margin-bottom: 4px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .bubble-box {
-  padding: 9px 12px;
-  border-radius: 14px;
+  padding: 10px 13px;
+  border-radius: 12px;
   font-size: 12.5px;
-  line-height: 1.5;
-  white-space: pre-wrap;
+  line-height: 1.55;
   overflow-wrap: anywhere;
   word-break: break-word;
   border: 1px solid var(--border);
+  border-left: 3px solid var(--purple);
   background: var(--surface);
-  max-width: 100%;
+  width: 100%;
+}
+.bubble-text {
+  white-space: pre-wrap;
 }
 .bubble-row.right .bubble-box {
-  background: rgba(96, 165, 250, 0.13);
-  border-color: rgba(96, 165, 250, 0.34);
+  background: rgba(96, 165, 250, 0.11);
+  border-color: rgba(96, 165, 250, 0.3);
+  border-left: 3px solid var(--blue);
 }
 
 /* --- Live Port Preview List --- */
