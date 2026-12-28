@@ -21,6 +21,7 @@ import (
 const (
 	sessionLogTailBytes = 16 << 20 // 16 MiB tail scan (fast even on 1 GB Claude logs with base64 images)
 	agyLogTailBytes     = 8 << 20
+	fpMatchTailBytes    = 4 << 20 // 4 MiB tail scan for terminal->session fingerprint matching
 )
 
 const artifactExtPattern = `(?:png|jpe?g|webp|gif|svg|avif|bmp|ico|mp4|webm|mov|m4v|mkv|ogv|mp3|wav|m4a|ogg|opus|flac|aac|pdf|html?|md|markdown)`
@@ -59,6 +60,7 @@ func isNoiseArtifactPath(p string) bool {
 		"/.cache/",
 		"/.venv/",
 		"/__pycache__/",
+		"/mesh-memory/",
 	}
 	for _, b := range badSubstrs {
 		if strings.Contains(low, b) {
@@ -459,7 +461,7 @@ func (d *Daemon) collectAgentArtifacts(ctx context.Context, req proto.AgentArtif
 		if paneID == "" {
 			return ""
 		}
-		rctx, cancel := context.WithTimeout(tctx, 2*time.Second)
+		rctx, cancel := context.WithTimeout(tctx, 4*time.Second)
 		defer cancel()
 		if tmux.IsTarget(paneID) && d.tmux != nil {
 			out, _ := d.tmux.ReadAgent(rctx, paneID, 400, "recent-unwrapped", "text")
@@ -473,6 +475,70 @@ func (d *Daemon) collectAgentArtifacts(ctx context.Context, req proto.AgentArtif
 	})
 }
 
+var (
+	sysReminderRe = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
+	userRulesRe   = regexp.MustCompile(`(?s)<user_rules>.*?</user_rules>`)
+	skillsTagRe   = regexp.MustCompile(`(?s)<skills>.*?</skills>`)
+	envCtxTagRe   = regexp.MustCompile(`(?s)<environment_context>.*?</environment_context>`)
+)
+
+// scanSessionLogForPaths extracts artifact paths from a session .jsonl tail while
+// skipping system-injected instructions/memory/reminder blobs that are shared across
+// all sessions launched in $HOME.
+func (c *artifactCollector) scanSessionLogForPaths(tail, agentKind, source string) {
+	if tail == "" {
+		return
+	}
+	var b strings.Builder
+	b.Grow(len(tail) / 2)
+	for _, line := range strings.Split(tail, "\n") {
+		if len(line) == 0 {
+			continue
+		}
+		switch agentKind {
+		case "claude", "claude-code":
+			// Skip system-injected CLAUDE.md attachments & api-request-blob system reminders
+			if strings.Contains(line, `"type":"api-request-blob"`) ||
+				strings.Contains(line, `"type":"instructions"`) ||
+				strings.Contains(line, `"type":"system"`) {
+				continue
+			}
+			if strings.Contains(line, "<system-reminder>") {
+				line = sysReminderRe.ReplaceAllString(line, "")
+			}
+		case "codex":
+			if strings.Contains(line, `"type":"session_meta"`) ||
+				strings.Contains(line, `"type":"turn_context"`) ||
+				strings.Contains(line, `"base_instructions"`) {
+				continue
+			}
+			if strings.Contains(line, "<environment_context>") {
+				line = envCtxTagRe.ReplaceAllString(line, "")
+			}
+		case "agy", "antigravity":
+			if strings.Contains(line, "<user_rules>") {
+				line = userRulesRe.ReplaceAllString(line, "")
+			}
+			if strings.Contains(line, "<skills>") {
+				line = skillsTagRe.ReplaceAllString(line, "")
+			}
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	c.scanTextForPaths(b.String(), source)
+}
+
+func isMostlyDecoration(s string) bool {
+	meaningful := 0
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r >= 0x4E00 {
+			meaningful++
+		}
+	}
+	return meaningful < 5
+}
+
 func extractTerminalFingerprints(termText string) []string {
 	if termText == "" {
 		return nil
@@ -480,8 +546,8 @@ func extractTerminalFingerprints(termText string) []string {
 	lines := strings.Split(termText, "\n")
 	seen := make(map[string]bool)
 	var out []string
-	trimChars := " \t\r│┃─━╭╮╰╯┌┐└┘├┤┬┴┼•›▸❯◆◇▪-*"
-	for i := len(lines) - 1; i >= 0 && len(out) < 12; i-- {
+	trimChars := " \t\r│┃─━═╭╮╰╯┌┐└┘├┤┬┴┼•›▸❯◆◇▪-*"
+	for i := len(lines) - 1; i >= 0 && len(out) < 18; i-- {
 		line := strings.Trim(lines[i], trimChars)
 		// Strip trailing sidebar/box-drawing text (e.g. "│ ⌃x s focus sidebar")
 		if idx := strings.IndexAny(line, "│┃"); idx >= 0 {
@@ -491,17 +557,25 @@ func extractTerminalFingerprints(termText string) []string {
 		line = strings.ReplaceAll(line, "__", "")
 		line = strings.TrimSpace(line)
 		rc := utf8.RuneCountInString(line)
-		if rc < 8 || rc > 240 {
+		if rc < 8 || rc > 240 || isMostlyDecoration(line) {
 			continue
 		}
 		low := strings.ToLower(line)
 		if strings.Contains(low, "ask codex to do anything") ||
 			strings.Contains(low, "for shortcuts") ||
+			strings.Contains(low, "? shortcuts") ||
 			strings.Contains(low, "for agents") ||
 			strings.Contains(low, "focus sidebar") ||
 			strings.Contains(low, "esc to interrupt") ||
 			strings.Contains(low, "shift+tab") ||
 			strings.Contains(low, "warning · f2") ||
+			strings.Contains(low, "back to bottom") ||
+			strings.Contains(low, "earlier messages available") ||
+			strings.Contains(low, "enter/esc latest") ||
+			strings.Contains(low, "context compacted") ||
+			strings.HasPrefix(low, "gpt-") ||
+			strings.HasPrefix(low, "claude ") ||
+			strings.HasPrefix(low, "gemini-") ||
 			strings.HasPrefix(low, "worked for ") ||
 			strings.HasPrefix(low, "ctrl+") {
 			continue
@@ -519,7 +593,7 @@ func scoreSessionLogTail(path string, fps []string) (hits int, score int) {
 	if path == "" || len(fps) == 0 {
 		return 0, 0
 	}
-	tail := readFileTailString(path, 1<<20)
+	tail := readFileTailString(path, fpMatchTailBytes)
 	if tail == "" {
 		return 0, 0
 	}
@@ -529,13 +603,20 @@ func scoreSessionLogTail(path string, fps []string) (hits int, score int) {
 			score += utf8.RuneCountInString(fp)
 			continue
 		}
-		// Fallback for long lines wrapped across terminal columns: match leading 24 runes
+		// Fallback for long lines wrapped across terminal columns: match leading 18 runes
 		runes := []rune(fp)
-		if len(runes) > 28 {
-			prefix := string(runes[:24])
+		if len(runes) > 20 {
+			prefix := string(runes[:18])
 			if strings.Contains(tail, prefix) {
 				hits++
-				score += 24
+				score += 18
+				continue
+			}
+			// Also try trailing 18 runes in case leading bullet/prefix differed
+			suffix := string(runes[len(runes)-18:])
+			if strings.Contains(tail, suffix) {
+				hits++
+				score += 18
 			}
 		}
 	}
@@ -620,13 +701,10 @@ func recentSessionLogs(home, agentKind string, maxFiles int) []string {
 	return out
 }
 
-func matchSessionLogByFingerprints(candidates, fps []string) string {
+func matchSessionLogByFingerprints(candidates, fps []string) (bestPath string, bestHits int, bestScore int) {
 	if len(candidates) == 0 || len(fps) == 0 {
-		return ""
+		return "", 0, 0
 	}
-	bestPath := ""
-	bestHits := 0
-	bestScore := 0
 	for _, p := range candidates {
 		hits, score := scoreSessionLogTail(p, fps)
 		if hits > bestHits || (hits == bestHits && score > bestScore) {
@@ -636,9 +714,27 @@ func matchSessionLogByFingerprints(candidates, fps []string) string {
 		}
 	}
 	if bestHits >= 2 || bestScore >= 16 {
-		return bestPath
+		return bestPath, bestHits, bestScore
 	}
-	return ""
+	return "", 0, 0
+}
+
+func sessionIDFromLogPath(agentKind, matched string) string {
+	switch agentKind {
+	case "agy", "antigravity":
+		// .../.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl
+		return filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(matched))))
+	case "claude", "claude-code":
+		return strings.TrimSuffix(filepath.Base(matched), ".jsonl")
+	case "codex":
+		base := strings.TrimSuffix(filepath.Base(matched), ".jsonl")
+		if parts := strings.Split(base, "-"); len(parts) >= 5 {
+			return strings.Join(parts[len(parts)-5:], "-")
+		}
+		return base
+	default:
+		return ""
+	}
 }
 
 func resolveSessionLog(home, agentKind, cwd, sessionID string, fps []string) (logPath string, resolvedID string) {
@@ -658,26 +754,18 @@ func resolveSessionLog(home, agentKind, cwd, sessionID string, fps []string) (lo
 		return logPath, resolvedID
 	}
 
-	// Verify sessionID log against visible terminal output; if missing or mismatched
-	// (e.g. multiple sessions sharing $HOME cwd), auto-discover the real session log.
-	idHits, _ := scoreSessionLogTail(logPath, fps)
-	if logPath == "" || idHits == 0 {
-		if matched := matchSessionLogByFingerprints(recentSessionLogs(home, agentKind, 20), fps); matched != "" {
-			logPath = matched
-			switch agentKind {
-			case "agy", "antigravity":
-				// .../.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl
-				resolvedID = filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(matched))))
-			case "claude", "claude-code":
-				resolvedID = strings.TrimSuffix(filepath.Base(matched), ".jsonl")
-			case "codex":
-				base := strings.TrimSuffix(filepath.Base(matched), ".jsonl")
-				if parts := strings.Split(base, "-"); len(parts) >= 5 {
-					resolvedID = strings.Join(parts[len(parts)-5:], "-")
-				} else {
-					resolvedID = base
-				}
-			}
+	// Verify sessionID log against visible terminal output; if missing or weak/mismatched
+	// (e.g. multiple Codex/Claude sessions sharing $HOME), compare against recent logs.
+	idHits, idScore := scoreSessionLogTail(logPath, fps)
+	if logPath == "" || idHits < 2 {
+		matched, bestHits, bestScore := matchSessionLogByFingerprints(recentSessionLogs(home, agentKind, 30), fps)
+		if matched != "" && (logPath == "" || bestHits > idHits || (bestHits == idHits && bestScore > idScore)) {
+			return matched, sessionIDFromLogPath(agentKind, matched)
+		}
+		// Isolation guard: if Herdr attached a session_id on shared $HOME that matches
+		// ZERO visible terminal lines despite rich terminal content, refuse to leak it.
+		if logPath != "" && idHits == 0 && len(fps) >= 3 && isHomeOrRootDir(cwd, home) {
+			return "", ""
 		}
 	}
 	return logPath, resolvedID
@@ -721,7 +809,7 @@ func collectAgentArtifactsWithHome(ctx context.Context, home string, req proto.A
 		}
 		if logPath != "" {
 			if tail := readFileTailString(logPath, agyLogTailBytes); tail != "" {
-				col.scanTextForPaths(tail, "session")
+				col.scanSessionLogForPaths(tail, agentKind, "session")
 			}
 		}
 	case "claude", "claude-code":
@@ -729,7 +817,7 @@ func collectAgentArtifactsWithHome(ctx context.Context, home string, req proto.A
 		sessionID = resolvedID
 		if logPath != "" {
 			if tail := readFileTailString(logPath, sessionLogTailBytes); tail != "" {
-				col.scanTextForPaths(tail, "session")
+				col.scanSessionLogForPaths(tail, agentKind, "session")
 			}
 			// Check optional sibling session directory (skipping raw subagent jsonl logs)
 			sibDir := strings.TrimSuffix(logPath, ".jsonl")
@@ -752,7 +840,7 @@ func collectAgentArtifactsWithHome(ctx context.Context, home string, req proto.A
 		sessionID = resolvedID
 		if logPath != "" {
 			if tail := readFileTailString(logPath, sessionLogTailBytes); tail != "" {
-				col.scanTextForPaths(tail, "session")
+				col.scanSessionLogForPaths(tail, agentKind, "session")
 			}
 		}
 	default:

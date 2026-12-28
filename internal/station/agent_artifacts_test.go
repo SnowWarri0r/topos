@@ -204,3 +204,51 @@ func TestCollectCodexArtifactsByTerminalFingerprint(t *testing.T) {
 		t.Fatalf("expected fingerprint override for mismatched sid, got %+v (sid=%q)", respWrong.Entries, respWrong.SessionID)
 	}
 }
+
+func TestClaudeSystemInjectedBlobsDoNotLeakAcrossSessions(t *testing.T) {
+	home := t.TempDir()
+	mustWrite := func(rel string, data string) string {
+		t.Helper()
+		full := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+
+	ownDoc := mustWrite("proj-alpha/report.md", "# Alpha")
+	leakedDoc := mustWrite("proj-beta/world.md", "# Beta")
+	meshMem := mustWrite("mesh-memory/projects/home/env.md", "# Mesh Mem")
+
+	jsonl := `{"attachment":{"type":"instructions","files":[{"path":"/tmp/CLAUDE.md","content":"see ` + filepath.ToSlash(leakedDoc) + `"}]}}` + "\n" +
+		`{"type":"api-request-blob","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>Check ` + filepath.ToSlash(leakedDoc) + `</system-reminder>"}]}}` + "\n" +
+		`{"type":"user","message":{"role":"user","content":"<system-reminder>Do not leak ` + filepath.ToSlash(leakedDoc) + `</system-reminder> please inspect ` + filepath.ToSlash(ownDoc) + ` and ` + filepath.ToSlash(meshMem) + `"}}` + "\n"
+
+	mustWrite(".claude/projects/demo/cl-iso-1.jsonl", jsonl)
+
+	resp, err := collectAgentArtifactsWithHome(context.Background(), home, proto.AgentArtifactsReq{
+		PaneID:    "w9:p1",
+		Agent:     "claude",
+		SessionID: "cl-iso-1",
+		Cwd:       home,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, e := range resp.Entries {
+		got[e.Name] = true
+	}
+	if !got["report.md"] {
+		t.Fatalf("expected own report.md, got %+v", resp.Entries)
+	}
+	if got["world.md"] {
+		t.Fatalf("system-injected world.md leaked into session: %+v", resp.Entries)
+	}
+	if got["env.md"] {
+		t.Fatalf("mesh-memory file leaked into artifacts: %+v", resp.Entries)
+	}
+}
