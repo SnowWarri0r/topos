@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -44,6 +45,8 @@ type Daemon struct {
 	useTmux     bool
 	memStore        *memory.Store
 	tokenTracker    *TokenTracker
+	directMu        sync.Mutex
+	directSrv       *DirectMediaServer
 	ptyMu           sync.Mutex
 	ptySessions     map[string]*ptySession
 	wsProxyMu       sync.Mutex
@@ -86,6 +89,7 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
+	defer d.closeDirectMedia()
 	backoff := 1 * time.Second
 	for {
 		if ctx.Err() != nil {
@@ -104,6 +108,40 @@ func (d *Daemon) Run(ctx context.Context) error {
 		if backoff < 15*time.Second {
 			backoff *= 2
 		}
+	}
+}
+
+func (d *Daemon) ensureDirectMedia(meshIP string) string {
+	meshIP = strings.TrimSpace(meshIP)
+	if meshIP == "" || d.cfg.Token == "" {
+		return ""
+	}
+	d.directMu.Lock()
+	defer d.directMu.Unlock()
+	if d.directSrv != nil && d.directSrv.BindIP() == meshIP {
+		return d.directSrv.URL()
+	}
+	if d.directSrv != nil {
+		d.directSrv.Close()
+		d.directSrv = nil
+	}
+	srv, err := StartDirectMediaServer(meshIP, d.cfg.Token)
+	if err != nil {
+		log.Printf("[toposd] direct media server disabled on %s: %v", meshIP, err)
+		return ""
+	}
+	d.directSrv = srv
+	log.Printf("[toposd] direct P2P media server listening on %s", srv.URL())
+	return srv.URL()
+}
+
+func (d *Daemon) closeDirectMedia() {
+	d.directMu.Lock()
+	srv := d.directSrv
+	d.directSrv = nil
+	d.directMu.Unlock()
+	if srv != nil {
+		srv.Close()
 	}
 }
 
@@ -127,12 +165,24 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		return conn.WriteJSON(msg)
 	}
 
+	meshIP := ""
+	if ta, ok := conn.LocalAddr().(*net.TCPAddr); ok && ta.IP != nil {
+		if ip4 := ta.IP.To4(); ip4 != nil && !ip4.IsLoopback() {
+			meshIP = ip4.String()
+		}
+	}
+	if meshIP == "" {
+		meshIP = metrics.DetectMeshIP(d.cfg.HubWSURL)
+	}
+	directURL := d.ensureDirectMedia(meshIP)
+
 	hn, _ := os.Hostname()
 	hello := proto.StationHello{
 		NodeName:   d.cfg.NodeName,
 		OS:         runtime.GOOS,
 		Arch:       runtime.GOARCH,
-		EasyTierIP: metrics.DetectEasyTierIP(),
+		EasyTierIP: meshIP,
+		DirectURL:  directURL,
 		LANMAC:     detectPrimaryLANMAC(),
 		Hostname:   hn,
 		HasHerdr:   d.useHerdr,
@@ -143,7 +193,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	if err := sendJSON(proto.WSMessage{Type: "hello", Payload: helloRaw}); err != nil {
 		return err
 	}
-	log.Printf("[toposd] connected to %s as %q (herdr=%v, tmux=%v, ip=%s)", d.cfg.HubWSURL, d.cfg.NodeName, hello.HasHerdr, hello.HasTmux, hello.EasyTierIP)
+	log.Printf("[toposd] connected to %s as %q (herdr=%v, tmux=%v, ip=%s, direct=%s)", d.cfg.HubWSURL, d.cfg.NodeName, hello.HasHerdr, hello.HasTmux, hello.EasyTierIP, hello.DirectURL)
 
 	// Start periodic snapshot publisher
 	sctx, cancel := context.WithCancel(ctx)

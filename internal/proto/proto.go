@@ -10,6 +10,7 @@ type StationHello struct {
 	OS           string   `json:"os"`
 	Arch         string   `json:"arch"`
 	EasyTierIP   string   `json:"easytier_ip,omitempty"`
+	DirectURL    string   `json:"direct_url,omitempty"`
 	LANMAC       string   `json:"lan_mac,omitempty"`
 	Hostname     string   `json:"hostname"`
 	HasHerdr     bool     `json:"has_herdr"`

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	stdnet "net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -330,6 +332,12 @@ func (c *Collector) collectEasyTierPeers(ctx context.Context) []proto.EasyTierPe
 }
 
 func DetectEasyTierIP() string {
+	return DetectMeshIP("")
+}
+
+// DetectMeshIP finds the local IPv4 address belonging to the private mesh.
+// Priority: TOPOS_MESH_PREFIX env var -> interface matching Hub's /24 or /16 -> tunnel interface fallback.
+func DetectMeshIP(hubWSURL string) string {
 	prefix := strings.TrimSpace(os.Getenv("TOPOS_MESH_PREFIX"))
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -341,6 +349,31 @@ func DetectEasyTierIP() string {
 				ip := strings.Split(addr.Addr, "/")[0]
 				if strings.HasPrefix(ip, prefix) {
 					return ip
+				}
+			}
+		}
+	}
+	// Match against Hub's IPv4 subnet (/24 first, then /16) so multi-utun macOS and Windows Wintun resolve accurately
+	if hubWSURL != "" {
+		if u, err := url.Parse(hubWSURL); err == nil {
+			host := u.Hostname()
+			if hubIP := stdnet.ParseIP(host).To4(); hubIP != nil && !hubIP.IsLoopback() {
+				p24 := strings.Join(strings.Split(hubIP.String(), ".")[:3], ".") + "."
+				p16 := strings.Join(strings.Split(hubIP.String(), ".")[:2], ".") + "."
+				var match16 string
+				for _, iface := range ifaces {
+					for _, addr := range iface.Addrs {
+						ip := strings.Split(addr.Addr, "/")[0]
+						if strings.HasPrefix(ip, p24) {
+							return ip
+						}
+						if match16 == "" && strings.HasPrefix(ip, p16) {
+							match16 = ip
+						}
+					}
+				}
+				if match16 != "" {
+					return match16
 				}
 			}
 		}

@@ -2834,6 +2834,63 @@ function fmtRelTime(unixSec) {
   return `${Math.floor(diff / 86400)}d`;
 }
 
+const directReachCache = new Map(); // node -> { url, ok, at }
+
+async function checkDirectReachable(node, baseDirectURL) {
+  if (!baseDirectURL || location.protocol !== "http:") return false;
+  const cached = directReachCache.get(node);
+  if (cached && cached.url === baseDirectURL && Date.now() - cached.at < 60000) {
+    return cached.ok;
+  }
+  let ok = false;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1400);
+    const resp = await fetch(`${baseDirectURL.replace(/\/+$/, "")}/direct/ping`, {
+      method: "GET",
+      mode: "cors",
+      cache: "no-store",
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    ok = resp.ok;
+  } catch {
+    ok = false;
+  }
+  directReachCache.set(node, { url: baseDirectURL, ok, at: Date.now() });
+  return ok;
+}
+
+async function resolveBestMediaURLs(node, filePath) {
+  const fallbackUrl = nodeFileURL(node, filePath, false);
+  const fallbackDl = nodeFileURL(node, filePath, true);
+  if (location.protocol !== "http:") {
+    return { url: fallbackUrl, dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
+  }
+  const nd = state.fleet.find((x) => x.hello?.node_name === node);
+  const baseDirect = nd?.hello?.direct_url || "";
+  if (!baseDirect) {
+    return { url: fallbackUrl, dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
+  }
+  const reachable = await checkDirectReachable(node, baseDirect);
+  if (!reachable) {
+    return { url: fallbackUrl, dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
+  }
+  try {
+    const res = await api(`/api/nodes/${encodeURIComponent(node)}/direct-url?${new URLSearchParams({ path: filePath }).toString()}`);
+    if (res && res.direct_url) {
+      return {
+        url: res.direct_url,
+        dlUrl: res.download_url || res.direct_url,
+        direct: true,
+        fallbackUrl,
+        fallbackDl,
+      };
+    }
+  } catch {}
+  return { url: fallbackUrl, dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
+}
+
 function nodeFileURL(node, filePath, download = false) {
   const qs = new URLSearchParams({ path: filePath });
   if (download) qs.set("download", "1");
@@ -2955,25 +3012,68 @@ async function renderPreviewStage() {
   }
 
   if (entry.kind === "image") {
-    stage.innerHTML = `<img class="pv-img" src="${esc(url)}" alt="${esc(entry.name)}" />`;
+    const wantDirect = !entry.size || entry.size > 512 * 1024 || /\.gif$/i.test(entry.name);
+    let imgUrl = url;
+    if (wantDirect) {
+      const best = await resolveBestMediaURLs(previewState.node, entry.path);
+      if (previewState.entries[previewState.idx] !== entry) return;
+      imgUrl = best.url;
+      if (best.direct) {
+        $("#pv-sub").textContent = `${previewState.node} · P2P · ${fmtBytes(entry.size)} · ${entry.rel_path || entry.path}`;
+        if (dlBtn) dlBtn.href = best.dlUrl;
+      }
+    }
+    stage.innerHTML = `<img class="pv-img" src="${esc(imgUrl)}" alt="${esc(entry.name)}" />`;
     const img = stage.querySelector(".pv-img");
-    if (img) img.onclick = () => img.classList.toggle("zoomed");
+    if (img) {
+      img.onclick = () => img.classList.toggle("zoomed");
+      if (imgUrl !== url) {
+        img.onerror = () => { img.onerror = null; img.src = url; };
+      }
+    }
     return;
   }
 
   if (entry.kind === "video") {
-    stage.innerHTML = `<video class="pv-video" controls playsinline autoplay preload="metadata" src="${esc(url)}"></video>`;
+    stage.innerHTML = `<div class="muted">${t("artLoading")}</div>`;
+    const best = await resolveBestMediaURLs(previewState.node, entry.path);
+    if (previewState.entries[previewState.idx] !== entry) return;
+    const modeTag = best.direct ? (state.lang === "zh" ? "P2P直连" : "P2P Direct") : (state.lang === "zh" ? "流式中转" : "Stream Relay");
+    $("#pv-sub").textContent = `${previewState.node} · ${modeTag} · ${fmtBytes(entry.size)} · ${entry.rel_path || entry.path}`;
+    if (dlBtn && best.direct) dlBtn.href = best.dlUrl;
+    stage.innerHTML = `<video class="pv-video" controls playsinline autoplay preload="auto" src="${esc(best.url)}"></video>`;
+    const vid = stage.querySelector(".pv-video");
+    if (vid && best.direct) {
+      let fellBack = false;
+      const fallbackNow = () => {
+        if (fellBack) return;
+        fellBack = true;
+        directReachCache.set(previewState.node, { url: "", ok: false, at: Date.now() });
+        $("#pv-sub").textContent = `${previewState.node} · ${state.lang === "zh" ? "流式中转" : "Stream Relay"} · ${fmtBytes(entry.size)} · ${entry.rel_path || entry.path}`;
+        if (dlBtn) dlBtn.href = best.fallbackDl;
+        vid.src = best.fallbackUrl;
+        vid.load();
+      };
+      vid.addEventListener("error", fallbackNow, { once: true });
+    }
     return;
   }
 
   if (entry.kind === "audio") {
+    const best = await resolveBestMediaURLs(previewState.node, entry.path);
+    if (previewState.entries[previewState.idx] !== entry) return;
+    if (dlBtn && best.direct) dlBtn.href = best.dlUrl;
     stage.innerHTML = `
       <div class="pv-audio-card">
         <div class="art-ico-tile audio">${ART_ICONS.audio}</div>
         <div style="font-weight:700;text-align:center;overflow-wrap:anywhere">${esc(entry.name)}</div>
         <div class="muted" style="font-family:var(--mono);font-size:11.5px">${fmtBytes(entry.size)}</div>
-        <audio controls autoplay src="${esc(url)}"></audio>
+        <audio controls autoplay src="${esc(best.url)}"></audio>
       </div>`;
+    const aud = stage.querySelector("audio");
+    if (aud && best.direct) {
+      aud.addEventListener("error", () => { aud.src = best.fallbackUrl; aud.load(); }, { once: true });
+    }
     return;
   }
 
@@ -3248,8 +3348,7 @@ function openArtifactsInto(container, opts) {
                 const u = nodeFileURL(ctx.node, item.path);
                 thumb = `<img loading="lazy" src="${esc(u)}" alt="${esc(item.name)}" /><span class="art-kind-tag image">${esc(ext || "IMG")}</span>`;
               } else if (item.kind === "video") {
-                const u = nodeFileURL(ctx.node, item.path) + "#t=0.5";
-                thumb = `<video preload="metadata" muted playsinline src="${esc(u)}"></video><span class="art-play-badge">${ART_ICONS.video}</span><span class="art-kind-tag video">${esc(ext || "VID")}</span>`;
+                thumb = `<div class="art-video-tile"><span class="art-play-badge">${ART_ICONS.video}</span></div><span class="art-kind-tag video">${esc(ext || "VID")}</span>${item.size ? `<span class="art-size-pill">${esc(fmtBytes(item.size))}</span>` : ""}`;
               } else {
                 const ico = ART_ICONS[item.kind] || ART_ICONS.other;
                 thumb = `<div class="art-ico-tile ${esc(item.kind)}">${ico}</div><span class="art-kind-tag ${esc(item.kind)}">${esc(ext || item.kind)}</span>`;

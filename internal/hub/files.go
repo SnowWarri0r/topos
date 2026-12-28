@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,7 +15,11 @@ import (
 	"github.com/SnowWarri0r/topos/internal/proto"
 )
 
-const hubFileChunkSize int64 = 2 << 20 // 2 MiB per RPC / 206 window
+const (
+	hubFileChunkSize   int64 = 2 << 20   // 2 MiB chunk size for cross-node file transfer
+	hubFirstChunkSize  int64 = 256 << 10 // 256 KiB fast-start first chunk for instant TTFB
+	hubStreamChunkSize int64 = 512 << 10 // 512 KiB pipelined streaming chunks over relay
+)
 
 func (s *Server) handleNodeFiles(w http.ResponseWriter, r *http.Request, nodeName string) {
 	if r.Method != http.MethodGet {
@@ -212,18 +217,135 @@ func (s *Server) handleNodeFileServe(w http.ResponseWriter, r *http.Request, nod
 	s.serveNodeFilePath(w, r, nodeName, filePath, download)
 }
 
+// handleNodeDirectURL returns an HMAC-signed direct-mesh URL for a station file
+// (zero station RPC needed) plus the Hub relay fallback URL.
+func (s *Server) handleNodeDirectURL(w http.ResponseWriter, r *http.Request, nodeName string) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+	filePath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if filePath == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path query param required"})
+		return
+	}
+
+	q := url.Values{"path": {filePath}}
+	fallbackURL := fmt.Sprintf("/api/nodes/%s/file?%s", url.PathEscape(nodeName), q.Encode())
+	qDl := url.Values{"path": {filePath}, "download": {"1"}}
+	downloadFallbackURL := fmt.Sprintf("/api/nodes/%s/file?%s", url.PathEscape(nodeName), qDl.Encode())
+
+	var baseDirect string
+	s.mu.RLock()
+	if st, ok := s.nodes[nodeName]; ok && st.Online {
+		baseDirect = strings.TrimRight(st.Hello.DirectURL, "/")
+	}
+	s.mu.RUnlock()
+
+	directURL := ""
+	downloadURL := ""
+	if baseDirect != "" && s.cfg.Token != "" {
+		exp := time.Now().Add(2 * time.Hour).Unix()
+		sig := proto.SignDirectFile(s.cfg.Token, filePath, exp)
+		dq := url.Values{
+			"path": {filePath},
+			"exp":  {strconv.FormatInt(exp, 10)},
+			"sig":  {sig},
+		}
+		directURL = baseDirect + "/direct/file?" + dq.Encode()
+		dq.Set("download", "1")
+		downloadURL = baseDirect + "/direct/file?" + dq.Encode()
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"direct_url":            directURL,
+		"download_url":          downloadURL,
+		"fallback_url":          fallbackURL,
+		"download_fallback_url": downloadFallbackURL,
+	})
+}
+
+func (s *Server) fetchFileChunkTimed(parent context.Context, nodeName string, req proto.FileReadReq) (proto.FileReadResp, error) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	return s.fetchFileChunk(ctx, nodeName, req)
+}
+
+func (s *Server) streamRemainingChunks(w http.ResponseWriter, r *http.Request, nodeName, filePath string, offset, endInclusive int64) {
+	flusher, _ := w.(http.Flusher)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	if offset > endInclusive {
+		return
+	}
+
+	// 1-chunk-ahead pipelined prefetch so station->hub and hub->browser overlap cleanly
+	type prefResult struct {
+		data []byte
+		err  error
+	}
+	prefCtx, prefCancel := context.WithCancel(r.Context())
+	defer prefCancel()
+
+	startFetch := func(off int64) chan prefResult {
+		ch := make(chan prefResult, 1)
+		want := endInclusive - off + 1
+		if want > hubStreamChunkSize {
+			want = hubStreamChunkSize
+		}
+		go func() {
+			chunk, err := s.fetchFileChunkTimed(prefCtx, nodeName, proto.FileReadReq{
+				Path:   filePath,
+				Offset: off,
+				Length: want,
+			})
+			if err != nil {
+				ch <- prefResult{err: err}
+				return
+			}
+			data, err := base64.StdEncoding.DecodeString(chunk.DataB64)
+			ch <- prefResult{data: data, err: err}
+		}()
+		return ch
+	}
+
+	curCh := startFetch(offset)
+	for offset <= endInclusive {
+		var res prefResult
+		select {
+		case <-r.Context().Done():
+			return
+		case res = <-curCh:
+		}
+		if res.err != nil || len(res.data) == 0 {
+			return
+		}
+		nextOff := offset + int64(len(res.data))
+		var nextCh chan prefResult
+		if nextOff <= endInclusive {
+			nextCh = startFetch(nextOff)
+		}
+		if _, err := w.Write(res.data); err != nil {
+			return
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		offset = nextOff
+		curCh = nextCh
+	}
+}
+
 func (s *Server) serveNodeFilePath(w http.ResponseWriter, r *http.Request, nodeName, filePath string, download bool) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET or HEAD required"})
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
-
 	// HEAD request: metadata only
 	if r.Method == http.MethodHead {
-		meta, err := s.fetchFileChunk(ctx, nodeName, proto.FileReadReq{Path: filePath, MetaOnly: true})
+		meta, err := s.fetchFileChunkTimed(r.Context(), nodeName, proto.FileReadReq{Path: filePath, MetaOnly: true})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
@@ -241,9 +363,9 @@ func (s *Server) serveNodeFilePath(w http.ResponseWriter, r *http.Request, nodeN
 			http.Error(w, "invalid range header", http.StatusRequestedRangeNotSatisfiable)
 			return
 		}
-		var start, wantLen int64
+		var start, reqEnd int64
 		if pr.isSuffix {
-			meta, err := s.fetchFileChunk(ctx, nodeName, proto.FileReadReq{Path: filePath, MetaOnly: true})
+			meta, err := s.fetchFileChunkTimed(r.Context(), nodeName, proto.FileReadReq{Path: filePath, MetaOnly: true})
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadGateway)
 				return
@@ -257,23 +379,25 @@ func (s *Server) serveNodeFilePath(w http.ResponseWriter, r *http.Request, nodeN
 			if start < 0 {
 				start = 0
 			}
-			wantLen = meta.Size - start
+			reqEnd = meta.Size - 1
 		} else {
 			start = pr.start
-			if pr.end >= 0 {
-				wantLen = pr.end - pr.start + 1
-			} else {
-				wantLen = hubFileChunkSize
-			}
-		}
-		if wantLen > hubFileChunkSize {
-			wantLen = hubFileChunkSize
+			reqEnd = pr.end // -1 means open-ended to EOF
 		}
 
-		chunk, err := s.fetchFileChunk(ctx, nodeName, proto.FileReadReq{
+		// Fast-start first chunk (256 KiB max) so TTFB is ~0.15s instead of waiting for 2 MiB
+		firstLen := hubFirstChunkSize
+		if reqEnd >= 0 {
+			want := reqEnd - start + 1
+			if want < firstLen {
+				firstLen = want
+			}
+		}
+
+		chunk, err := s.fetchFileChunkTimed(r.Context(), nodeName, proto.FileReadReq{
 			Path:   filePath,
 			Offset: start,
-			Length: wantLen,
+			Length: firstLen,
 		})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
@@ -289,20 +413,33 @@ func (s *Server) serveNodeFilePath(w http.ResponseWriter, r *http.Request, nodeN
 			http.Error(w, "invalid file chunk encoding", http.StatusBadGateway)
 			return
 		}
-		end := start + int64(len(data)) - 1
+
+		end := reqEnd
+		if end < 0 || end >= chunk.Size {
+			end = chunk.Size - 1
+		}
+		if start+int64(len(data))-1 > end {
+			data = data[:end-start+1]
+		}
+		totalRangeLen := end - start + 1
 		setSafeFileHeaders(w, chunk, download)
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, chunk.Size))
-		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		w.Header().Set("Content-Length", strconv.FormatInt(totalRangeLen, 10))
 		w.WriteHeader(http.StatusPartialContent)
-		_, _ = w.Write(data)
+		if len(data) > 0 {
+			if _, err := w.Write(data); err != nil {
+				return
+			}
+		}
+		s.streamRemainingChunks(w, r, nodeName, filePath, start+int64(len(data)), end)
 		return
 	}
 
-	// Non-range GET: fetch first chunk (covers <= 2 MiB images/docs in 1 single RPC), stream rest if larger
-	first, err := s.fetchFileChunk(ctx, nodeName, proto.FileReadReq{
+	// Non-range GET: fast-start 256 KiB first chunk, then stream remaining with 1-chunk prefetch
+	first, err := s.fetchFileChunkTimed(r.Context(), nodeName, proto.FileReadReq{
 		Path:   filePath,
 		Offset: 0,
-		Length: hubFileChunkSize,
+		Length: hubFirstChunkSize,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -321,26 +458,7 @@ func (s *Server) serveNodeFilePath(w http.ResponseWriter, r *http.Request, nodeN
 			return
 		}
 	}
-	offset := int64(len(firstData))
-	for offset < first.Size {
-		if ctx.Err() != nil {
-			return
-		}
-		nextChunk, err := s.fetchFileChunk(ctx, nodeName, proto.FileReadReq{
-			Path:   filePath,
-			Offset: offset,
-			Length: hubFileChunkSize,
-		})
-		if err != nil {
-			return
-		}
-		data, err := base64.StdEncoding.DecodeString(nextChunk.DataB64)
-		if err != nil || len(data) == 0 {
-			return
-		}
-		if _, err := w.Write(data); err != nil {
-			return
-		}
-		offset += int64(len(data))
+	if first.Size > int64(len(firstData)) {
+		s.streamRemainingChunks(w, r, nodeName, filePath, int64(len(firstData)), first.Size-1)
 	}
 }
