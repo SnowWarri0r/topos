@@ -615,6 +615,11 @@ func extractTerminalFingerprints(termText string) []string {
 			strings.Contains(low, "earlier messages available") ||
 			strings.Contains(low, "enter/esc latest") ||
 			strings.Contains(low, "context compacted") ||
+			strings.Contains(low, "tool calls ·") ||
+			strings.HasPrefix(low, "└ tip:") ||
+			strings.HasPrefix(low, "+ show details") ||
+			strings.HasPrefix(low, "explored files") ||
+			strings.HasPrefix(low, "working (") ||
 			strings.HasPrefix(low, "gpt-") ||
 			strings.HasPrefix(low, "claude ") ||
 			strings.HasPrefix(low, "gemini-") ||
@@ -759,30 +764,47 @@ func matchSessionLogByFingerprints(candidates, fps []string) (bestPath string, b
 	if len(candidates) == 0 || len(fps) == 0 {
 		return "", 0, 0
 	}
-	// Pass 1: fast 512 KiB tail scan across candidates (early-exit on strong >=3 hit match)
-	for _, p := range candidates {
-		hits, score := scoreSessionLogTailBytes(p, fps, fpFastTailBytes)
-		if hits > bestHits || (hits == bestHits && score > bestScore) {
-			bestHits = hits
-			bestScore = score
-			bestPath = p
-		}
-		if bestHits >= 3 {
-			return bestPath, bestHits, bestScore
-		}
+	// Pass 1: check the top 5 most-recently-modified logs with 4 MiB tail first
+	// (active sessions writing base64 screenshots are always near the top by mtime).
+	topN := 5
+	if len(candidates) < topN {
+		topN = len(candidates)
 	}
-	if bestHits >= 2 || bestScore >= 16 {
-		return bestPath, bestHits, bestScore
-	}
-	// Pass 2: deep 4 MiB tail scan (handles giant base64 tool outputs at EOF)
-	for _, p := range candidates {
+	for _, p := range candidates[:topN] {
 		hits, score := scoreSessionLogTailBytes(p, fps, fpDeepTailBytes)
 		if hits > bestHits || (hits == bestHits && score > bestScore) {
 			bestHits = hits
 			bestScore = score
 			bestPath = p
 		}
-		if bestHits >= 3 {
+	}
+	if bestHits >= 4 {
+		return bestPath, bestHits, bestScore
+	}
+	// Pass 2: fast 512 KiB scan across remaining candidates (early-exit on >=4 hits)
+	for _, p := range candidates[topN:] {
+		hits, score := scoreSessionLogTailBytes(p, fps, fpFastTailBytes)
+		if hits > bestHits || (hits == bestHits && score > bestScore) {
+			bestHits = hits
+			bestScore = score
+			bestPath = p
+		}
+		if bestHits >= 4 {
+			return bestPath, bestHits, bestScore
+		}
+	}
+	if bestHits >= 2 || bestScore >= 16 {
+		return bestPath, bestHits, bestScore
+	}
+	// Pass 3: deep 4 MiB scan across remaining candidates
+	for _, p := range candidates[topN:] {
+		hits, score := scoreSessionLogTailBytes(p, fps, fpDeepTailBytes)
+		if hits > bestHits || (hits == bestHits && score > bestScore) {
+			bestHits = hits
+			bestScore = score
+			bestPath = p
+		}
+		if bestHits >= 4 {
 			return bestPath, bestHits, bestScore
 		}
 	}
