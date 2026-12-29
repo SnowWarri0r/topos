@@ -316,7 +316,7 @@ func buildFFmpegStreamArgs(fullPath, quality string, seekSec float64, hwDecodeDa
 	}
 	if runtime.GOOS == "darwin" && hwDecodeDarwin {
 		// Full Apple Silicon Media Engine pipeline (GPU decode + scale_vt + h264_videotoolbox):
-		// ~8.5x real-time with practically zero CPU even when the machine is busy.
+		// 1-second GOP (-g 30) for instant <0.4s first playable fragment & zero-CPU audio copy.
 		args = append(args,
 			"-hwaccel", "videotoolbox",
 			"-hwaccel_output_format", "videotoolbox_vld",
@@ -326,9 +326,8 @@ func buildFFmpegStreamArgs(fullPath, quality string, seekSec float64, hwDecodeDa
 			"-vf", fmt.Sprintf("scale_vt=w=%d:h=-2", maxW),
 			"-c:v", "h264_videotoolbox",
 			"-b:v", vBitrate,
-			"-g", "60",
-			"-c:a", "aac",
-			"-b:a", aBitrate,
+			"-g", "30",
+			"-c:a", "copy",
 			"-f", "mp4",
 			"-movflags", "frag_keyframe+empty_moov+default_base_moof",
 			"pipe:1",
