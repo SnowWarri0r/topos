@@ -3169,6 +3169,10 @@ async function renderPreviewStage() {
       if (q === "720p") return isZh ? "720p 高清" : "720p";
       return isZh ? "原画" : "Original";
     };
+    const qualityShort = (q) => {
+      if (q === "540p" || q === "720p") return q;
+      return isZh ? "原画" : "Orig";
+    };
 
     stage.innerHTML = `
       <div class="vp-wrap" id="vp-wrap">
@@ -3193,13 +3197,13 @@ async function renderPreviewStage() {
             </div>
           </div>
           <div class="vp-bar">
-            <div class="vp-grp">
+            <div class="vp-grp vp-grp-left">
               <button type="button" class="vp-btn" id="vp-play-btn" title="Play / Pause"></button>
               <button type="button" class="vp-btn" id="vp-back10" title="-10s">-10s</button>
               <button type="button" class="vp-btn" id="vp-fwd10" title="+10s">+10s</button>
-              <span class="vp-time" id="vp-time">00:00 / 00:00</span>
             </div>
-            <div class="vp-grp">
+            <span class="vp-time" id="vp-time">00:00 / 00:00</span>
+            <div class="vp-grp vp-grp-right">
               <button type="button" class="vp-btn" id="vp-speed">1x</button>
               ${canTranscode ? `
                 <div class="vp-qual-menu">
@@ -3267,8 +3271,11 @@ async function renderPreviewStage() {
       const modeTag = relayMode
         ? (isZh ? "流式中转" : "Stream Relay")
         : `P2P · ${qualityLabel(quality)}`;
+      const hudTag = relayMode
+        ? (isZh ? "流式中转" : "Relay")
+        : `P2P · ${qualityShort(quality)}`;
       $("#pv-sub").textContent = fmtSub(modeTag);
-      if (hudMode) hudMode.textContent = modeTag;
+      if (hudMode) hudMode.textContent = hudTag;
       if (dotEl) dotEl.classList.toggle("relay", relayMode);
       if (hudMeta) {
         const metaParts = [];
@@ -3278,7 +3285,7 @@ async function renderPreviewStage() {
         hudMeta.textContent = metaParts.join(" · ");
         hudMeta.classList.toggle("hidden", metaParts.length === 0);
       }
-      if (qualBtn) qualBtn.textContent = qualityLabel(quality);
+      if (qualBtn) qualBtn.textContent = qualityShort(quality);
       if (qualPop) {
         qualPop.querySelectorAll("[data-vq]").forEach((b) => {
           b.classList.toggle("active", b.dataset.vq === quality);
