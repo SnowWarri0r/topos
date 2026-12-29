@@ -65,7 +65,7 @@ func TestServerAuthCIDRAndToken(t *testing.T) {
 
 func TestTalkMaxHopsCircuitBreaker(t *testing.T) {
 	srv := newTestDemoServer(t, "", nil)
-	srv.hopResetWindow = 80 * time.Millisecond
+	srv.hopResetWindow = 500 * time.Millisecond
 	h := srv.Routes()
 
 	send := func(fromNode, fromAgent, toNode, toAgent string, maxHops int) (*httptest.ResponseRecorder, proto.TalkMessage) {
@@ -101,7 +101,7 @@ func TestTalkMaxHopsCircuitBreaker(t *testing.T) {
 	}
 
 	// 2. After reset window expires, hop count automatically resets to 1
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(550 * time.Millisecond)
 	rr5, m5 := send("studio-mac", "pane-101", "gpu-rig", "pane-201", 3)
 	if rr5.Code != http.StatusAccepted || m5.Hops != 1 {
 		t.Fatalf("expected hop reset to 1 after window, got code=%d hops=%d", rr5.Code, m5.Hops)

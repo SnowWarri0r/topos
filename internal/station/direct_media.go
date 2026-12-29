@@ -42,9 +42,12 @@ func StartDirectMediaServer(bindIP, token string) (*DirectMediaServer, error) {
 	if strings.TrimSpace(token) == "" {
 		return nil, fmt.Errorf("direct media server requires shared auth token")
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(ip.String(), "0"))
+	ln, err := net.Listen("tcp", net.JoinHostPort(ip.String(), "9408"))
 	if err != nil {
-		return nil, err
+		ln, err = net.Listen("tcp", net.JoinHostPort(ip.String(), "0"))
+		if err != nil {
+			return nil, err
+		}
 	}
 	tcpAddr, ok := ln.Addr().(*net.TCPAddr)
 	if !ok {
@@ -323,6 +326,7 @@ func buildFFmpegStreamArgs(fullPath, quality string, seekSec float64, hwDecodeDa
 			"-i", fullPath,
 			"-map", "0:v:0",
 			"-map", "0:a:0?",
+			"-dn",
 			"-vf", fmt.Sprintf("scale_vt=w=%d:h=-2", maxW),
 			"-c:v", "h264_videotoolbox",
 			"-b:v", vBitrate,
@@ -338,6 +342,7 @@ func buildFFmpegStreamArgs(fullPath, quality string, seekSec float64, hwDecodeDa
 		"-i", fullPath,
 		"-map", "0:v:0",
 		"-map", "0:a:0?",
+		"-dn",
 		"-vf", fmt.Sprintf("scale='min(%d,iw)':-2", maxW),
 	)
 	if runtime.GOOS == "darwin" {

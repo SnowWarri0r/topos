@@ -2887,13 +2887,14 @@ const directReachCache = new Map(); // node -> { url, ok, at }
 async function checkDirectReachable(node, baseDirectURL) {
   if (!baseDirectURL || location.protocol !== "http:") return false;
   const cached = directReachCache.get(node);
-  if (cached && cached.url === baseDirectURL && Date.now() - cached.at < 60000) {
+  const ttl = cached && cached.ok ? 60000 : 5000;
+  if (cached && cached.url === baseDirectURL && Date.now() - cached.at < ttl) {
     return cached.ok;
   }
   let ok = false;
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1400);
+    const timer = setTimeout(() => ctrl.abort(), 3000);
     const resp = await fetch(`${baseDirectURL.replace(/\/+$/, "")}/direct/ping`, {
       method: "GET",
       mode: "cors",
@@ -2913,29 +2914,26 @@ async function resolveBestMediaURLs(node, filePath) {
   const fallbackUrl = nodeFileURL(node, filePath, false);
   const fallbackDl = nodeFileURL(node, filePath, true);
   if (location.protocol !== "http:") {
-    return { url: fallbackUrl, dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
+    return { url: fallbackUrl, streamUrl: "", probeUrl: "", dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
   }
-  const nd = state.fleet.find((x) => x.hello?.node_name === node);
-  const baseDirect = nd?.hello?.direct_url || "";
-  if (!baseDirect) {
-    return { url: fallbackUrl, dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
-  }
-  const reachable = await checkDirectReachable(node, baseDirect);
-  if (!reachable) {
-    return { url: fallbackUrl, dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
-  }
+  // Always ask Hub first for the freshest signed direct_url (avoids stale ports in state.fleet)
   try {
     const res = await api(`/api/nodes/${encodeURIComponent(node)}/direct-url?${new URLSearchParams({ path: filePath }).toString()}`);
     if (res && res.direct_url) {
-      return {
-        url: res.direct_url,
-        streamUrl: res.stream_url || "",
-        probeUrl: res.probe_url || "",
-        dlUrl: res.download_url || res.direct_url,
-        direct: true,
-        fallbackUrl,
-        fallbackDl,
-      };
+      let baseDirect = "";
+      try { baseDirect = new URL(res.direct_url).origin; } catch {}
+      const reachable = baseDirect ? await checkDirectReachable(node, baseDirect) : false;
+      if (reachable) {
+        return {
+          url: res.direct_url,
+          streamUrl: res.stream_url || "",
+          probeUrl: res.probe_url || "",
+          dlUrl: res.download_url || res.direct_url,
+          direct: true,
+          fallbackUrl,
+          fallbackDl,
+        };
+      }
     }
   } catch {}
   return { url: fallbackUrl, streamUrl: "", probeUrl: "", dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
@@ -3255,6 +3253,8 @@ async function renderPreviewStage() {
     let dragSec = 0;
     let idleTimer = null;
     let relayMode = !best.direct;
+    let loadSeq = 0;
+    let closed = false;
 
     const getCurTime = () => isTranscoded ? (seekBase + (vid.currentTime || 0)) : (vid.currentTime || 0);
     const getDuration = () => {
@@ -3328,6 +3328,7 @@ async function renderPreviewStage() {
     };
 
     const loadSource = (nextQuality, startSec = 0) => {
+      loadSeq++;
       quality = nextQuality;
       const useStream = !relayMode && canTranscode && (nextQuality === "540p" || nextQuality === "720p");
       isTranscoded = useStream;
@@ -3525,14 +3526,17 @@ async function renderPreviewStage() {
       syncTimeline();
     });
     vid.addEventListener("error", () => {
+      if (closed || !vid.getAttribute("src")) return;
+      // Ignore intentional aborts (code 1 = MEDIA_ERR_ABORTED) when scrubbing or switching quality
+      if (vid.error && vid.error.code === 1) return;
       if (isTranscoded) {
-        // Fallback from transcode to P2P Original
+        // Fallback from live transcode to P2P Original
         loadSource("orig", getCurTime());
         return;
       }
       if (!relayMode) {
         relayMode = true;
-        directReachCache.set(previewState.node, { url: "", ok: false, at: Date.now() });
+        directReachCache.delete(previewState.node);
         if (dlBtn) dlBtn.href = best.fallbackDl;
         loadSource("orig", getCurTime());
       }
@@ -3549,6 +3553,7 @@ async function renderPreviewStage() {
     };
     window.addEventListener("keydown", onKey);
     activeVideoCleanup = () => {
+      closed = true;
       clearTimeout(idleTimer);
       clearTimeout(tapTimer);
       window.removeEventListener("keydown", onKey);
