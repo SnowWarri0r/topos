@@ -85,6 +85,8 @@ type AgentInfo struct {
 	SessionID      string `json:"session_id,omitempty"`
 	Focused        bool   `json:"focused,omitempty"`
 	StateChangeSeq int64  `json:"state_change_seq,omitempty"`
+	AlertKind      string `json:"alert_kind,omitempty"`    // auth_required | quota | error
+	AlertMessage   string `json:"alert_message,omitempty"`
 }
 
 type StationSnapshot struct {

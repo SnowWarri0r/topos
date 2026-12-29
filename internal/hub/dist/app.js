@@ -199,6 +199,14 @@ const I18N = {
     usageCacheWriteLbl: "cache write",
     usageCacheLbl: "cache",
     usageOfTotal: "of total",
+    alertAuthToast: "Login Required",
+    alertQuotaToast: "Quota / Rate Limit",
+    alertErrToast: "Agent Error",
+    alertTalkFailToast: "Delivery Failed",
+    alertAuthBadge: "auth",
+    alertQuotaBadge: "quota",
+    alertErrBadge: "error",
+    alertsTopLbl: "alerts",
   },
   zh: {
     langBtn: "EN",
@@ -400,6 +408,14 @@ const I18N = {
     usageCacheWriteLbl: "缓存写",
     usageCacheLbl: "缓存命中",
     usageOfTotal: "占比",
+    alertAuthToast: "需要重新登录",
+    alertQuotaToast: "额度 / 限流",
+    alertErrToast: "会话异常报错",
+    alertTalkFailToast: "跨机投递失败",
+    alertAuthBadge: "需登录",
+    alertQuotaBadge: "限额",
+    alertErrBadge: "报错",
+    alertsTopLbl: "异常",
   },
 };
 
@@ -558,12 +574,20 @@ function showWatchToast(ev) {
     return;
   }
   const isBlocked = ev.kind === "blocked";
+  const isErr = ev.kind === "auth_required" || ev.kind === "quota" || ev.kind === "error" || ev.kind === "talk_failed";
   const card = document.createElement("div");
   card.className = "toast-card";
-  const heading = `${isBlocked ? t("watchBlockedToast") : t("watchDoneToast")} · ${ev.label || ev.pane}`;
+  const kindTitle =
+    ev.kind === "auth_required" ? t("alertAuthToast")
+      : ev.kind === "quota" ? t("alertQuotaToast")
+        : ev.kind === "talk_failed" ? t("alertTalkFailToast")
+          : ev.kind === "error" ? t("alertErrToast")
+            : isBlocked ? t("watchBlockedToast") : t("watchDoneToast");
+  const heading = `${kindTitle} · ${ev.label || ev.pane}`;
+  const dotCls = isErr ? "error" : isBlocked ? "blocked" : "";
   card.innerHTML = `
     <div class="toast-head">
-      <div class="toast-title"><span class="toast-dot ${isBlocked ? "blocked" : ""}"></span><span>${esc(heading)}</span></div>
+      <div class="toast-title"><span class="toast-dot ${dotCls}"></span><span>${esc(heading)}</span></div>
       <span class="pill">${esc(ev.node)}/${esc(ev.agent || "agent")}</span>
     </div>
     ${ev.snippet ? `<div class="toast-body">${esc(ev.snippet)}</div>` : ""}
@@ -587,7 +611,7 @@ function showWatchToast(ev) {
     if (flingUp) card.classList.add("dismiss-up");
     setTimeout(() => card.remove(), flingUp ? 260 : 350);
   };
-  const armTimer = (ms = 10000) => {
+  const armTimer = (ms = isErr ? 14000 : 10000) => {
     clearTimeout(timer);
     timer = setTimeout(() => dismiss(true), ms);
   };
@@ -846,18 +870,23 @@ function updateBadges() {
   const online = state.fleet.filter((n) => n.online).length;
   const allAgents = state.fleet.flatMap((n) => (n.online && n.agents ? n.agents : []));
   const working = allAgents.filter((a) => a.status === "working").length;
-  const blocked = allAgents.filter((a) => a.status === "blocked").length;
+  const alerts = allAgents.filter((a) => !!a.alert_kind).length;
+  const blocked = allAgents.filter((a) => a.status === "blocked" && !a.alert_kind).length;
   const pendingTalks = state.talks.filter((x) => x.status === "pending_approval").length;
 
   $("#top-stats").innerHTML = `
     <span class="pill pill-green">${online}/${state.fleet.length} ${t("online")}</span>
     <span class="pill pill-blue">${working} ${t("working")}</span>
+    ${alerts > 0 ? `<span class="pill pill-red" id="top-alerts-pill" style="cursor:pointer">${alerts} ${t("alertsTopLbl")}</span>` : ""}
     ${blocked > 0 ? `<span class="pill pill-amber">${blocked} ${t("blocked")}</span>` : ""}
   `;
+  const ap = $("#top-alerts-pill");
+  if (ap) ap.onclick = () => { state.activeOnly = true; navigateTab("agents"); };
 
   const ba = $("#badge-agents");
-  if (blocked > 0) {
-    ba.textContent = blocked;
+  const needAttn = alerts + blocked;
+  if (needAttn > 0) {
+    ba.textContent = needAttn;
     ba.classList.remove("hidden");
     ba.classList.add("badge-warn");
   } else if (working > 0) {
@@ -1053,15 +1082,22 @@ function renderAgentsGridHTML(groups) {
   if (!groups.length) return `<div class="card muted">${t("noAgents")}</div>`;
   return `<div class="grid">
     ${groups.map((g) => {
-      const a = g.primary;
-      const cls = g.aggStatus === "working" ? "pill-green" : g.aggStatus === "blocked" ? "pill-amber" : "";
+      const alertTab = g.tabs.find((tb) => !!tb.alert_kind);
+      const a = alertTab || g.primary;
+      const alertKind = alertTab?.alert_kind || "";
+      const alertMsg = alertTab?.alert_message || "";
+      const cls = alertKind ? "pill-red" : g.aggStatus === "working" ? "pill-green" : g.aggStatus === "blocked" ? "pill-amber" : "";
+      const statusText = alertKind === "auth_required" ? t("alertAuthBadge")
+        : alertKind === "quota" ? t("alertQuotaBadge")
+          : alertKind === "error" ? t("alertErrBadge")
+            : g.aggStatus;
       const name = agentDisplayName(a);
       const sub = agentSubtitle(a);
       const tabCount = g.tabs.length;
       const watched = g.tabs.some((tb) => isWatched(tb.node_name, tb.pane_id));
       const pKey = groupPinKey(g);
       const pinned = state.pinnedAgents.has(pKey);
-      return `<div class="card agent-card ${pinned ? "pinned" : ""}" data-open-agent="${esc(a.node_name)}|${esc(a.pane_id)}">
+      return `<div class="card agent-card ${pinned ? "pinned" : ""} ${alertKind ? "agent-card-alert" : ""}" data-open-agent="${esc(a.node_name)}|${esc(a.pane_id)}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             <span class="pill pill-blue">${esc(a.node_name)}</span>
@@ -1071,10 +1107,11 @@ function renderAgentsGridHTML(groups) {
           <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
             <button type="button" class="btn btn-sm pin-btn ${pinned ? "pinned" : ""}" data-pin-agent="${esc(pKey)}" title="${esc(pinned ? t("unpinTitle") : t("pinTitle"))}">${SVG_STAR}</button>
             <button type="button" class="btn btn-sm watch-btn ${watched ? "watching" : ""}" data-watch-agent="${esc(a.node_name)}|${esc(a.pane_id)}" title="${esc(watched ? t("watchOnTitle") : t("watchOffTitle"))}">${watched ? SVG_BELL_ON : SVG_BELL}</button>
-            <span class="pill ${cls}">${esc(g.aggStatus)}</span>
+            <span class="pill ${cls}">${esc(statusText)}</span>
           </div>
         </div>
         <div class="agent-title">${a.workspace_num ? `<span class="muted">#${a.workspace_num}</span> ` : ""}${esc(name)}</div>
+        ${alertMsg ? `<div class="agent-alert-strip">${esc(alertMsg)}</div>` : ""}
         ${sub ? `<div class="muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub)}</div>` : ""}
         <div class="meta-line">${esc(a.pane_id)} · ${esc(a.cwd || "")}</div>
       </div>`;
@@ -1106,11 +1143,14 @@ function getFilteredAgentGroups() {
       return hay.includes(q);
     });
   }
-  // Pinned sessions always stay on top
+  // Pinned sessions stay on top, followed immediately by alerted sessions needing login/fix
   groups.sort((x, y) => {
     const px = isGroupPinned(x) ? 0 : 1;
     const py = isGroupPinned(y) ? 0 : 1;
     if (px !== py) return px - py;
+    const ax = x.tabs.some((tb) => !!tb.alert_kind) ? 0 : 1;
+    const ay = y.tabs.some((tb) => !!tb.alert_kind) ? 0 : 1;
+    if (ax !== ay) return ax - ay;
     return 0;
   });
   return { allGroups, groups };

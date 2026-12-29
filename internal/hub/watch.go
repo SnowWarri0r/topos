@@ -216,8 +216,37 @@ func (s *Server) evaluateWatches(node string, agents []proto.AgentInfo, now time
 
 	var events []watchEvent
 	var stale []proto.AgentWatch
+	var alertEvents []proto.AgentInfo
 
 	s.watchMu.Lock()
+	if s.agentAlerts == nil {
+		s.agentAlerts = make(map[string]string)
+	}
+	// 1. Edge-triggered proactive alerts for ANY agent hitting auth_required / quota / error
+	for _, ag := range agents {
+		k := watchKey(node, ag.PaneID)
+		prevKind := s.agentAlerts[k]
+		if ag.AlertKind != "" {
+			if prevKind != ag.AlertKind {
+				s.agentAlerts[k] = ag.AlertKind
+				alertEvents = append(alertEvents, ag)
+			}
+		} else if prevKind != "" {
+			delete(s.agentAlerts, k)
+		}
+	}
+	// Prune vanished panes on this node from agentAlerts
+	nodePrefix := node + "|"
+	for k := range s.agentAlerts {
+		if strings.HasPrefix(k, nodePrefix) {
+			pane := strings.TrimPrefix(k, nodePrefix)
+			if _, ok := byPane[pane]; !ok {
+				delete(s.agentAlerts, k)
+			}
+		}
+	}
+
+	// 2. Armed Watch-bell transitions (working -> idle / blocked)
 	for k, w := range s.watches {
 		if w.NodeName != node {
 			continue
@@ -272,6 +301,9 @@ func (s *Server) evaluateWatches(node string, agents []proto.AgentInfo, now time
 
 	for _, ev := range events {
 		go s.dispatchWatchNotification(ev)
+	}
+	for _, ag := range alertEvents {
+		go s.dispatchAgentAlert(node, ag)
 	}
 }
 
@@ -374,6 +406,86 @@ func (s *Server) dispatchWatchNotification(ev watchEvent) {
 		"pane":    ev.ag.PaneID,
 		"label":   label,
 		"agent":   ev.ag.Agent,
+		"snippet": snippet,
+	})
+	s.broadcastSSE("notify:" + string(payload))
+}
+
+func (s *Server) dispatchAgentAlert(node string, ag proto.AgentInfo) {
+	label := agentLabelForAlert(ag)
+	title := fmt.Sprintf("[Topos] Agent Error · %s (%s/%s)", label, node, ag.Agent)
+	tags := "warning,rotating_light"
+	switch ag.AlertKind {
+	case "auth_required":
+		title = fmt.Sprintf("[Topos] Login Required · %s (%s/%s)", label, node, ag.Agent)
+		tags = "key,warning"
+	case "quota":
+		title = fmt.Sprintf("[Topos] Quota / Rate Limit · %s (%s/%s)", label, node, ag.Agent)
+		tags = "hourglass,warning"
+	}
+	body := strings.TrimSpace(ag.AlertMessage)
+	if body == "" {
+		body = fmt.Sprintf("Session %s (%s) reported %s.", label, ag.PaneID, ag.AlertKind)
+	}
+
+	s.alerter.SendRich(
+		"agent-alert:"+ag.AlertKind+":"+node+":"+ag.PaneID,
+		title,
+		body,
+		"high",
+		tags,
+		s.alerter.AgentDeepLink(node, ag.PaneID, ""),
+		s.alerter.AgentActions(node, ag.PaneID),
+		true,
+	)
+
+	payload, _ := json.Marshal(map[string]string{
+		"kind":    ag.AlertKind,
+		"node":    node,
+		"pane":    ag.PaneID,
+		"label":   label,
+		"agent":   ag.Agent,
+		"snippet": body,
+	})
+	s.broadcastSSE("notify:" + string(payload))
+}
+
+func (s *Server) dispatchTalkFailureAlert(msg proto.TalkMessage) {
+	snippet := strings.TrimSpace(msg.Reply)
+	if len(snippet) > 220 {
+		snippet = snippet[:217] + "..."
+	}
+	kind := "talk_failed"
+	title := fmt.Sprintf("[Topos] Delivery Failed · %s/%s", msg.ToNode, msg.ToAgent)
+	tags := "x,warning"
+	if strings.Contains(snippet, "[auth_required]") {
+		kind = "auth_required"
+		title = fmt.Sprintf("[Topos] Delivery Blocked (Login Required) · %s/%s", msg.ToNode, msg.ToAgent)
+		tags = "key,warning"
+	} else if strings.Contains(snippet, "[quota]") {
+		kind = "quota"
+		title = fmt.Sprintf("[Topos] Delivery Blocked (Quota) · %s/%s", msg.ToNode, msg.ToAgent)
+		tags = "hourglass,warning"
+	}
+	body := fmt.Sprintf("From %s/%s -> %s/%s\n%s", msg.FromNode, msg.FromAgent, msg.ToNode, msg.ToAgent, snippet)
+
+	s.alerter.SendRich(
+		"talk-fail:"+msg.ID,
+		title,
+		body,
+		"high",
+		tags,
+		s.alerter.AgentDeepLink(msg.ToNode, msg.ToAgent, ""),
+		s.alerter.AgentActions(msg.ToNode, msg.ToAgent),
+		true,
+	)
+
+	payload, _ := json.Marshal(map[string]string{
+		"kind":    kind,
+		"node":    msg.ToNode,
+		"pane":    msg.ToAgent,
+		"label":   fmt.Sprintf("%s/%s", msg.ToNode, msg.ToAgent),
+		"agent":   "talk",
 		"snippet": snippet,
 	})
 	s.broadcastSSE("notify:" + string(payload))

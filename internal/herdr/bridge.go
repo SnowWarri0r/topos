@@ -380,7 +380,21 @@ func (b *Bridge) PromptAgent(ctx context.Context, target, text string, wait bool
 	if wait {
 		snap, rerr := b.ReadAgent(ctx, target, 200, "recent-unwrapped", "text")
 		if rerr == nil {
+			if errKind, errMsg := DetectTerminalError(snap); errKind != "" {
+				return "", fmt.Errorf("[%s] %s", errKind, errMsg)
+			}
 			return ExtractReplyAfterPrompt(snap, text), nil
+		}
+	} else {
+		// Even in async (--no-wait) delivery, quickly check if the target pane is already
+		// stuck on an auth-expired / fatal error banner so Hub can fail fast & alert.
+		rctx, rcancel := context.WithTimeout(ctx, 2*time.Second)
+		snap, rerr := b.ReadAgent(rctx, target, 30, "visible", "text")
+		rcancel()
+		if rerr == nil {
+			if errKind, errMsg := DetectTerminalError(snap); errKind == "auth_required" || errKind == "quota" {
+				return "", fmt.Errorf("[%s] %s", errKind, errMsg)
+			}
 		}
 	}
 	res := formatPromptAck(string(out), target)

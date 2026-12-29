@@ -79,6 +79,7 @@ type Server struct {
 	wsProxySinks   map[string]chan proto.WSMessage
 	watchMu        sync.Mutex
 	watches        map[string]*watchRuntime
+	agentAlerts    map[string]string // node|pane -> active AlertKind (edge-triggered)
 	watchSettle    time.Duration
 	hopMu          sync.Mutex
 	hopChains      map[string]hopChainState
@@ -122,6 +123,7 @@ func NewServer(cfg Config) (*Server, error) {
 		termSinks:      make(map[string]chan proto.WSMessage),
 		wsProxySinks:   make(map[string]chan proto.WSMessage),
 		watches:        make(map[string]*watchRuntime),
+		agentAlerts:    make(map[string]string),
 		watchSettle:    defaultWatchSettle,
 		hopChains:      make(map[string]hopChainState),
 		hopResetWindow: 90 * time.Second,
@@ -1465,6 +1467,10 @@ func (s *Server) executeTalk(ctx context.Context, msg *proto.TalkMessage, wait b
 	}
 	_ = s.db.UpsertTalkMessage(*msg)
 	s.broadcastSSE("talk")
+	if msg.Status == "failed" {
+		failedCopy := *msg
+		go s.dispatchTalkFailureAlert(failedCopy)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

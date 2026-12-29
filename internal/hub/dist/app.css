@@ -1298,6 +1298,26 @@ input:focus, textarea:focus, select:focus {
   background: var(--amber);
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.6);
 }
+.toast-dot.error {
+  background: var(--red);
+  box-shadow: 0 0 10px rgba(248, 113, 113, 0.7);
+}
+.agent-card-alert {
+  border-color: rgba(248, 113, 113, 0.55) !important;
+  background: linear-gradient(180deg, rgba(248, 113, 113, 0.08) 0%, var(--surface) 60%);
+}
+.agent-alert-strip {
+  margin-top: 6px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  font-family: var(--mono);
+  color: #fecaca;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  overflow-wrap: anywhere;
+}
 .toast-body {
   font-family: var(--mono);
   font-size: 11.5px;

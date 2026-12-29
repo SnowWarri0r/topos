@@ -36,17 +36,26 @@ type Config struct {
 	Version    string
 }
 
+type paneHealthEntry struct {
+	seq       int64
+	checkedAt time.Time
+	kind      string
+	message   string
+}
+
 type Daemon struct {
-	cfg         Config
-	collector   *metrics.Collector
-	herdr       *herdr.Bridge
-	tmux        *tmux.Bridge
-	useHerdr    bool
-	useTmux     bool
+	cfg             Config
+	collector       *metrics.Collector
+	herdr           *herdr.Bridge
+	tmux            *tmux.Bridge
+	useHerdr        bool
+	useTmux         bool
 	memStore        *memory.Store
 	tokenTracker    *TokenTracker
 	directMu        sync.Mutex
 	directSrv       *DirectMediaServer
+	healthMu        sync.Mutex
+	paneHealth      map[string]paneHealthEntry
 	ptyMu           sync.Mutex
 	ptySessions     map[string]*ptySession
 	wsProxyMu       sync.Mutex
@@ -83,6 +92,7 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 		useTmux:     (mode == "auto" || mode == "tmux") && tb.Available(),
 		memStore:        ms,
 		tokenTracker:    NewTokenTracker(cfg.NodeName, ""),
+		paneHealth:      make(map[string]paneHealthEntry),
 		ptySessions:     make(map[string]*ptySession),
 		wsProxySessions: make(map[string]*wsProxySession),
 	}, nil
@@ -133,6 +143,77 @@ func (d *Daemon) ensureDirectMedia(meshIP string) string {
 	d.directSrv = srv
 	log.Printf("[toposd] direct P2P media server listening on %s", srv.URL())
 	return srv.URL()
+}
+
+func (d *Daemon) enrichAgentHealth(ctx context.Context, agents []proto.AgentInfo) {
+	if len(agents) == 0 {
+		return
+	}
+	now := time.Now()
+	livePanes := make(map[string]bool, len(agents))
+
+	for i := range agents {
+		ag := &agents[i]
+		livePanes[ag.PaneID] = true
+		if ag.Agent == "" || ag.Agent == "shell" {
+			continue
+		}
+		if ag.Status == "working" {
+			d.healthMu.Lock()
+			delete(d.paneHealth, ag.PaneID)
+			d.healthMu.Unlock()
+			continue
+		}
+
+		d.healthMu.Lock()
+		cached, ok := d.paneHealth[ag.PaneID]
+		d.healthMu.Unlock()
+
+		ttl := 20 * time.Second
+		if ag.StateChangeSeq > 0 && cached.seq == ag.StateChangeSeq {
+			ttl = 45 * time.Second
+		}
+		needScan := !ok || now.Sub(cached.checkedAt) >= ttl || (ag.StateChangeSeq > 0 && cached.seq != ag.StateChangeSeq)
+
+		kind, msg := cached.kind, cached.message
+		if needScan {
+			rctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			var out string
+			var err error
+			if tmux.IsTarget(ag.PaneID) && d.tmux != nil {
+				out, err = d.tmux.ReadAgent(rctx, ag.PaneID, 24, "visible", "text")
+			} else if d.herdr != nil {
+				out, err = d.herdr.ReadAgent(rctx, ag.PaneID, 24, "visible", "text")
+			}
+			cancel()
+			if err == nil {
+				kind, msg = herdr.DetectTerminalError(out)
+				d.healthMu.Lock()
+				d.paneHealth[ag.PaneID] = paneHealthEntry{
+					seq:       ag.StateChangeSeq,
+					checkedAt: now,
+					kind:      kind,
+					message:   msg,
+				}
+				d.healthMu.Unlock()
+			}
+		}
+
+		if kind != "" {
+			ag.AlertKind = kind
+			ag.AlertMessage = msg
+			ag.Status = "blocked"
+		}
+	}
+
+	// Prune closed panes from health cache
+	d.healthMu.Lock()
+	for pid := range d.paneHealth {
+		if !livePanes[pid] {
+			delete(d.paneHealth, pid)
+		}
+	}
+	d.healthMu.Unlock()
 }
 
 func (d *Daemon) closeDirectMedia() {
@@ -202,6 +283,11 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		d.closeAllPTYSessions()
 		d.closeAllWSProxySessions()
 	}()
+	// Ensure ReadJSON unblocks immediately on SIGINT/SIGTERM for instant graceful shutdown
+	go func() {
+		<-sctx.Done()
+		_ = conn.Close()
+	}()
 
 	pushSnapshot := func() error {
 		m := d.collector.Collect(sctx)
@@ -216,6 +302,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 				agents = append(agents, list...)
 			}
 		}
+		d.enrichAgentHealth(sctx, agents)
 		snap := proto.StationSnapshot{
 			NodeName: d.cfg.NodeName,
 			Metrics:  m,
