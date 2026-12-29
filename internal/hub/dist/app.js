@@ -2930,6 +2930,7 @@ async function resolveBestMediaURLs(node, filePath) {
       return {
         url: res.direct_url,
         streamUrl: res.stream_url || "",
+        probeUrl: res.probe_url || "",
         dlUrl: res.download_url || res.direct_url,
         direct: true,
         fallbackUrl,
@@ -2937,7 +2938,7 @@ async function resolveBestMediaURLs(node, filePath) {
       };
     }
   } catch {}
-  return { url: fallbackUrl, streamUrl: "", dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
+  return { url: fallbackUrl, streamUrl: "", probeUrl: "", dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
 }
 
 function nodeFileURL(node, filePath, download = false) {
@@ -3005,12 +3006,35 @@ const previewState = {
   touchStartX: null,
 };
 
+let activeVideoCleanup = null;
+
 function stopPreviewMedia() {
+  if (typeof activeVideoCleanup === "function") {
+    try { activeVideoCleanup(); } catch {}
+    activeVideoCleanup = null;
+  }
   const stage = $("#pv-stage");
   if (!stage) return;
   stage.querySelectorAll("video, audio").forEach((m) => {
     try { m.pause(); m.removeAttribute("src"); m.load(); } catch {}
   });
+}
+
+function fmtMediaTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(r).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function fmtBitrateMbps(bps) {
+  const b = Number(bps || 0);
+  if (!b) return "";
+  if (b >= 1_000_000) return `${(b / 1_000_000).toFixed(1)} Mbps`;
+  return `${Math.round(b / 1000)} kbps`;
 }
 
 function closeArtifactPreview() {
@@ -3037,8 +3061,6 @@ async function renderPreviewStage() {
   };
   $("#pv-title").textContent = entry.name;
   $("#pv-sub").textContent = fmtSub();
-  const qBtn = $("#pv-quality");
-  if (qBtn) { qBtn.classList.add("hidden"); qBtn.classList.remove("btn-primary"); qBtn.onclick = null; }
   const dlBtn = $("#pv-download");
   if (dlBtn) {
     dlBtn.href = dlUrl;
@@ -3106,8 +3128,17 @@ async function renderPreviewStage() {
     const best = await resolveBestMediaURLs(previewState.node, entry.path);
     if (previewState.entries[previewState.idx] !== entry) return;
 
-    // Hydrate real file size when opened via a bare terminal hyperlink (entry.size === 0)
-    if (!entry.size) {
+    let probe = null;
+    if (best.direct && best.probeUrl) {
+      try {
+        const pr = await fetch(best.probeUrl, { mode: "cors", cache: "no-store" });
+        if (pr.ok) probe = await pr.json();
+      } catch {}
+      if (previewState.entries[previewState.idx] !== entry) return;
+    }
+    if (probe && probe.size > 0) {
+      entry.size = probe.size;
+    } else if (!entry.size) {
       try {
         const hr = await fetch(best.url, { method: "HEAD", mode: best.direct ? "cors" : "same-origin" });
         const cl = Number(hr.headers.get("Content-Length") || 0);
@@ -3118,49 +3149,414 @@ async function renderPreviewStage() {
 
     if (dlBtn && best.direct) dlBtn.href = best.dlUrl;
 
-    // Auto-pick Smooth 720p live hardware transcode (~2 Mbps) for huge videos (> 45 MB) over P2P
-    let useSmooth = !!(best.direct && best.streamUrl && entry.size > 45 * 1024 * 1024);
+    const canTranscode = !!(best.direct && best.streamUrl && (probe ? probe.has_ffmpeg !== false : true));
+    const origBitrate = Number(probe?.bitrate || 0);
+    const origHeight = Number(probe?.height || 0);
+    let totalDur = Number(probe?.duration || 0);
 
-    const mountVideo = (smooth) => {
-      useSmooth = smooth;
-      const src = (smooth && best.streamUrl) ? best.streamUrl : best.url;
-      const modeTag = smooth
-        ? (state.lang === "zh" ? "P2P 流畅720p" : "P2P 720p")
-        : best.direct
-          ? (state.lang === "zh" ? "P2P 原画" : "P2P Original")
-          : (state.lang === "zh" ? "流式中转" : "Stream Relay");
-      $("#pv-sub").textContent = fmtSub(modeTag);
-      if (qBtn && best.direct && best.streamUrl) {
-        qBtn.classList.remove("hidden");
-        qBtn.textContent = smooth
-          ? (state.lang === "zh" ? "切原画" : "Original")
-          : (state.lang === "zh" ? "流畅720p" : "720p Smooth");
-        qBtn.classList.toggle("btn-primary", !smooth);
-        qBtn.onclick = () => mountVideo(!useSmooth);
+    // Pick smart initial quality: high-bitrate (>3.5 Mbps) or large (>30 MB) defaults to GPU 720p (~1.4 Mbps)
+    const savedPref = localStorage.getItem("topos_video_quality") || "";
+    let quality = "orig";
+    if (canTranscode) {
+      if (savedPref === "540p" || savedPref === "720p" || savedPref === "orig") {
+        quality = savedPref;
+      } else if (origBitrate > 3_500_000 || entry.size > 30 * 1024 * 1024) {
+        quality = "720p";
       }
-      stage.innerHTML = `<video class="pv-video" controls playsinline autoplay preload="auto" src="${esc(src)}"></video>`;
-      const vid = stage.querySelector(".pv-video");
-      if (vid && best.direct) {
-        let fellBack = false;
-        vid.addEventListener("error", () => {
-          if (fellBack) return;
-          fellBack = true;
-          if (smooth) {
-            // If ffmpeg isn't installed on that station, fall back cleanly to P2P Original
-            mountVideo(false);
-            return;
-          }
-          directReachCache.set(previewState.node, { url: "", ok: false, at: Date.now() });
-          $("#pv-sub").textContent = fmtSub(state.lang === "zh" ? "流式中转" : "Stream Relay");
-          if (qBtn) qBtn.classList.add("hidden");
-          if (dlBtn) dlBtn.href = best.fallbackDl;
-          vid.src = best.fallbackUrl;
-          vid.load();
-        }, { once: true });
+    }
+
+    const isZh = state.lang === "zh";
+    const qualityLabel = (q) => {
+      if (q === "540p") return isZh ? "540p 省流" : "540p";
+      if (q === "720p") return isZh ? "720p 高清" : "720p";
+      return isZh ? "原画" : "Original";
+    };
+
+    stage.innerHTML = `
+      <div class="vp-wrap" id="vp-wrap">
+        <video class="vp-video" id="vp-video" playsinline webkit-playsinline preload="auto"></video>
+        <div class="vp-top-hud">
+          <div class="vp-badge"><span class="vp-dot ${best.direct ? "" : "relay"}" id="vp-dot"></span><span id="vp-hud-mode"></span></div>
+          <div class="vp-badge" id="vp-hud-meta"></div>
+        </div>
+        <div class="vp-center">
+          <button type="button" class="vp-big-play hidden" id="vp-big-play" aria-label="Play"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></button>
+          <div class="vp-spinner hidden" id="vp-spinner">${SVG_SPIN}<span>${isZh ? "缓冲中..." : "Buffering..."}</span></div>
+        </div>
+        <div class="vp-seek-flash left" id="vp-flash-l">-10s</div>
+        <div class="vp-seek-flash right" id="vp-flash-r">+10s</div>
+        <div class="vp-controls" id="vp-controls">
+          <div class="vp-scrub-hit" id="vp-scrub">
+            <div class="vp-scrub-tip hidden" id="vp-scrub-tip">00:00</div>
+            <div class="vp-scrub-track">
+              <div class="vp-scrub-buf" id="vp-buf" style="width:0%"></div>
+              <div class="vp-scrub-fill" id="vp-fill" style="width:0%"></div>
+              <div class="vp-scrub-thumb" id="vp-thumb" style="left:0%"></div>
+            </div>
+          </div>
+          <div class="vp-bar">
+            <div class="vp-grp">
+              <button type="button" class="vp-btn" id="vp-play-btn" title="Play / Pause"></button>
+              <button type="button" class="vp-btn" id="vp-back10" title="-10s">-10s</button>
+              <button type="button" class="vp-btn" id="vp-fwd10" title="+10s">+10s</button>
+              <span class="vp-time" id="vp-time">00:00 / 00:00</span>
+            </div>
+            <div class="vp-grp">
+              <button type="button" class="vp-btn" id="vp-speed">1x</button>
+              ${canTranscode ? `
+                <div class="vp-qual-menu">
+                  <button type="button" class="vp-btn active" id="vp-qual-btn"></button>
+                  <div class="vp-qual-pop hidden" id="vp-qual-pop">
+                    <button type="button" class="vp-qual-opt" data-vq="540p"><span>${isZh ? "540p 省流" : "540p Smooth"}</span><small>~0.9 Mbps</small></button>
+                    <button type="button" class="vp-qual-opt" data-vq="720p"><span>${isZh ? "720p 高清" : "720p HD"}</span><small>~1.5 Mbps</small></button>
+                    <button type="button" class="vp-qual-opt" data-vq="orig"><span>${isZh ? "原画直出" : "Original"}</span><small>${esc(fmtBitrateMbps(origBitrate) || (origHeight ? origHeight + "p" : "Raw"))}</small></button>
+                  </div>
+                </div>` : ""}
+              <button type="button" class="vp-btn" id="vp-mute" title="Mute"></button>
+              <button type="button" class="vp-btn" id="vp-pip" title="Picture in Picture"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg></button>
+              <button type="button" class="vp-btn" id="vp-fs" title="Fullscreen"><svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    const wrap = $("#vp-wrap");
+    const vid = $("#vp-video");
+    const controls = $("#vp-controls");
+    const playBtn = $("#vp-play-btn");
+    const bigPlay = $("#vp-big-play");
+    const spinner = $("#vp-spinner");
+    const scrub = $("#vp-scrub");
+    const scrubTip = $("#vp-scrub-tip");
+    const fillEl = $("#vp-fill");
+    const bufEl = $("#vp-buf");
+    const thumbEl = $("#vp-thumb");
+    const timeEl = $("#vp-time");
+    const speedBtn = $("#vp-speed");
+    const muteBtn = $("#vp-mute");
+    const pipBtn = $("#vp-pip");
+    const fsBtn = $("#vp-fs");
+    const qualBtn = $("#vp-qual-btn");
+    const qualPop = $("#vp-qual-pop");
+    const hudMode = $("#vp-hud-mode");
+    const hudMeta = $("#vp-hud-meta");
+    const dotEl = $("#vp-dot");
+
+    const ICO_PLAY = `<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>`;
+    const ICO_PAUSE = `<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/></svg>`;
+    const ICO_VOL = `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+    const ICO_MUTE = `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+
+    const speeds = [0.75, 1, 1.25, 1.5, 2];
+    let speedIdx = 1;
+    let seekBase = 0; // non-zero when live-transcoding with &ss=<sec>
+    let isTranscoded = false;
+    let dragging = false;
+    let dragSec = 0;
+    let idleTimer = null;
+    let relayMode = !best.direct;
+
+    const getCurTime = () => isTranscoded ? (seekBase + (vid.currentTime || 0)) : (vid.currentTime || 0);
+    const getDuration = () => {
+      if (totalDur > 0) return totalDur;
+      if (Number.isFinite(vid.duration) && vid.duration > 0) return isTranscoded ? (seekBase + vid.duration) : vid.duration;
+      return 0;
+    };
+
+    const syncHUD = () => {
+      const modeTag = relayMode
+        ? (isZh ? "流式中转" : "Stream Relay")
+        : `P2P · ${qualityLabel(quality)}`;
+      $("#pv-sub").textContent = fmtSub(modeTag);
+      if (hudMode) hudMode.textContent = modeTag;
+      if (dotEl) dotEl.classList.toggle("relay", relayMode);
+      if (hudMeta) {
+        const metaParts = [];
+        if (origHeight) metaParts.push(`${origHeight}p`);
+        if (origBitrate) metaParts.push(fmtBitrateMbps(origBitrate));
+        if (entry.size > 0) metaParts.push(fmtBytes(entry.size));
+        hudMeta.textContent = metaParts.join(" · ");
+        hudMeta.classList.toggle("hidden", metaParts.length === 0);
+      }
+      if (qualBtn) qualBtn.textContent = qualityLabel(quality);
+      if (qualPop) {
+        qualPop.querySelectorAll("[data-vq]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.vq === quality);
+        });
       }
     };
 
-    mountVideo(useSmooth);
+    const syncTimeline = () => {
+      const dur = getDuration();
+      const cur = dragging ? dragSec : Math.min(dur || 1e9, getCurTime());
+      const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (thumbEl) thumbEl.style.left = `${pct}%`;
+      if (timeEl) timeEl.textContent = `${fmtMediaTime(cur)} / ${dur > 0 ? fmtMediaTime(dur) : "--:--"}`;
+      if (bufEl && dur > 0 && vid.buffered && vid.buffered.length > 0) {
+        const bEnd = (isTranscoded ? seekBase : 0) + vid.buffered.end(vid.buffered.length - 1);
+        bufEl.style.width = `${Math.max(0, Math.min(100, (bEnd / dur) * 100))}%`;
+      }
+    };
+
+    const syncPlayIcons = () => {
+      const paused = vid.paused;
+      if (playBtn) playBtn.innerHTML = paused ? ICO_PLAY : ICO_PAUSE;
+      if (bigPlay) bigPlay.classList.toggle("hidden", !paused || !spinner.classList.contains("hidden"));
+      if (paused) {
+        clearTimeout(idleTimer);
+        wrap?.classList.remove("idle");
+      }
+    };
+
+    const syncMuteIcon = () => {
+      if (muteBtn) muteBtn.innerHTML = (vid.muted || vid.volume === 0) ? ICO_MUTE : ICO_VOL;
+    };
+
+    const bumpActivity = () => {
+      wrap?.classList.remove("idle");
+      clearTimeout(idleTimer);
+      if (!vid.paused && !dragging && (!qualPop || qualPop.classList.contains("hidden"))) {
+        idleTimer = setTimeout(() => wrap?.classList.add("idle"), 3000);
+      }
+    };
+
+    const setBuffering = (on) => {
+      spinner?.classList.toggle("hidden", !on);
+      if (on) bigPlay?.classList.add("hidden");
+      else syncPlayIcons();
+    };
+
+    const loadSource = (nextQuality, startSec = 0) => {
+      quality = nextQuality;
+      const useStream = !relayMode && canTranscode && (nextQuality === "540p" || nextQuality === "720p");
+      isTranscoded = useStream;
+      seekBase = useStream ? Math.max(0, startSec) : 0;
+      let src = relayMode ? best.fallbackUrl : best.url;
+      if (useStream) {
+        src = `${best.streamUrl}&q=${encodeURIComponent(nextQuality)}`;
+        if (seekBase > 0.25) src += `&ss=${seekBase.toFixed(2)}`;
+      }
+      setBuffering(true);
+      syncHUD();
+      vid.src = src;
+      vid.playbackRate = speeds[speedIdx];
+      if (!useStream && startSec > 0.25) {
+        const onMeta = () => {
+          try { vid.currentTime = startSec; } catch {}
+          vid.play().catch(() => {});
+        };
+        vid.addEventListener("loadedmetadata", onMeta, { once: true });
+      } else {
+        vid.play().catch(() => {});
+      }
+      syncTimeline();
+    };
+
+    const seekTo = (targetSec) => {
+      const dur = getDuration();
+      const clamped = dur > 0 ? Math.max(0, Math.min(dur - 0.5, targetSec)) : Math.max(0, targetSec);
+      if (isTranscoded) {
+        loadSource(quality, clamped);
+      } else {
+        try { vid.currentTime = clamped; } catch {}
+        syncTimeline();
+      }
+      bumpActivity();
+    };
+
+    const flashSkip = (delta) => {
+      const el = delta < 0 ? $("#vp-flash-l") : $("#vp-flash-r");
+      if (!el) return;
+      el.textContent = delta < 0 ? `${delta}s` : `+${delta}s`;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 550);
+    };
+
+    const togglePlay = () => {
+      if (vid.paused) vid.play().catch(() => {});
+      else vid.pause();
+      bumpActivity();
+    };
+
+    // Prevent scrubber/controls from triggering lightbox swipe gestures
+    controls.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+    controls.addEventListener("touchmove", (e) => e.stopPropagation(), { passive: true });
+
+    const posToSec = (clientX) => {
+      const rect = scrub.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const dur = getDuration();
+      return { ratio, sec: dur * ratio };
+    };
+    const startDrag = (clientX) => {
+      if (getDuration() <= 0) return;
+      dragging = true;
+      scrub.classList.add("dragging");
+      const { ratio, sec } = posToSec(clientX);
+      dragSec = sec;
+      if (scrubTip) {
+        scrubTip.textContent = fmtMediaTime(sec);
+        scrubTip.style.left = `${ratio * 100}%`;
+        scrubTip.classList.remove("hidden");
+      }
+      syncTimeline();
+      bumpActivity();
+    };
+    const moveDrag = (clientX) => {
+      if (!dragging) return;
+      const { ratio, sec } = posToSec(clientX);
+      dragSec = sec;
+      if (scrubTip) {
+        scrubTip.textContent = fmtMediaTime(sec);
+        scrubTip.style.left = `${ratio * 100}%`;
+      }
+      syncTimeline();
+    };
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      scrub.classList.remove("dragging");
+      scrubTip?.classList.add("hidden");
+      seekTo(dragSec);
+    };
+
+    scrub.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      try { scrub.setPointerCapture(e.pointerId); } catch {}
+      startDrag(e.clientX);
+    });
+    scrub.addEventListener("pointermove", (e) => { if (dragging) moveDrag(e.clientX); });
+    scrub.addEventListener("pointerup", () => endDrag());
+    scrub.addEventListener("pointercancel", () => endDrag());
+
+    playBtn.onclick = togglePlay;
+    bigPlay.onclick = togglePlay;
+    $("#vp-back10").onclick = () => { flashSkip(-10); seekTo(getCurTime() - 10); };
+    $("#vp-fwd10").onclick = () => { flashSkip(10); seekTo(getCurTime() + 10); };
+    speedBtn.onclick = () => {
+      speedIdx = (speedIdx + 1) % speeds.length;
+      vid.playbackRate = speeds[speedIdx];
+      speedBtn.textContent = `${speeds[speedIdx]}x`;
+      bumpActivity();
+    };
+    muteBtn.onclick = () => { vid.muted = !vid.muted; syncMuteIcon(); bumpActivity(); };
+    if (!document.pictureInPictureEnabled || typeof vid.requestPictureInPicture !== "function") {
+      pipBtn.classList.add("hidden");
+    } else {
+      pipBtn.onclick = async () => {
+        try {
+          if (document.pictureInPictureElement) await document.exitPictureInPicture();
+          else await vid.requestPictureInPicture();
+        } catch {}
+      };
+    }
+    fsBtn.onclick = () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else if (wrap.requestFullscreen) {
+        wrap.requestFullscreen().catch(() => {
+          if (typeof vid.webkitEnterFullscreen === "function") vid.webkitEnterFullscreen();
+        });
+      } else if (typeof vid.webkitEnterFullscreen === "function") {
+        vid.webkitEnterFullscreen();
+      }
+      bumpActivity();
+    };
+
+    if (qualBtn && qualPop) {
+      qualBtn.onclick = (e) => {
+        e.stopPropagation();
+        qualPop.classList.toggle("hidden");
+        bumpActivity();
+      };
+      qualPop.querySelectorAll("[data-vq]").forEach((opt) => {
+        opt.onclick = (e) => {
+          e.stopPropagation();
+          const nextQ = opt.dataset.vq;
+          qualPop.classList.add("hidden");
+          localStorage.setItem("topos_video_quality", nextQ);
+          if (nextQ !== quality) loadSource(nextQ, getCurTime());
+        };
+      });
+    }
+
+    // Tap video to toggle controls (desktop click toggles play, mobile double-tap left/right skips 10s)
+    let lastTapAt = 0;
+    let tapTimer = null;
+    vid.addEventListener("click", (e) => {
+      if (qualPop && !qualPop.classList.contains("hidden")) {
+        qualPop.classList.add("hidden");
+        return;
+      }
+      const now = Date.now();
+      const rect = vid.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+      if (now - lastTapAt < 280) {
+        clearTimeout(tapTimer);
+        lastTapAt = 0;
+        if (relX < 0.35) { flashSkip(-10); seekTo(getCurTime() - 10); }
+        else if (relX > 0.65) { flashSkip(10); seekTo(getCurTime() + 10); }
+        else togglePlay();
+        return;
+      }
+      lastTapAt = now;
+      const isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      tapTimer = setTimeout(() => {
+        if (isTouch) {
+          if (wrap.classList.contains("idle")) bumpActivity();
+          else wrap.classList.add("idle");
+        } else {
+          togglePlay();
+        }
+      }, isTouch ? 240 : 0);
+    });
+    wrap.addEventListener("mousemove", bumpActivity);
+
+    vid.addEventListener("play", () => { syncPlayIcons(); bumpActivity(); });
+    vid.addEventListener("pause", syncPlayIcons);
+    vid.addEventListener("playing", () => { setBuffering(false); syncPlayIcons(); bumpActivity(); });
+    vid.addEventListener("waiting", () => setBuffering(true));
+    vid.addEventListener("canplay", () => setBuffering(false));
+    vid.addEventListener("timeupdate", syncTimeline);
+    vid.addEventListener("progress", syncTimeline);
+    vid.addEventListener("loadedmetadata", () => {
+      if (!isTranscoded && Number.isFinite(vid.duration) && vid.duration > 0) totalDur = vid.duration;
+      syncTimeline();
+    });
+    vid.addEventListener("error", () => {
+      if (isTranscoded) {
+        // Fallback from transcode to P2P Original
+        loadSource("orig", getCurTime());
+        return;
+      }
+      if (!relayMode) {
+        relayMode = true;
+        directReachCache.set(previewState.node, { url: "", ok: false, at: Date.now() });
+        if (dlBtn) dlBtn.href = best.fallbackDl;
+        loadSource("orig", getCurTime());
+      }
+    });
+
+    const onKey = (e) => {
+      if ($("#preview-modal")?.classList.contains("hidden")) return;
+      if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+      if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); flashSkip(-5); seekTo(getCurTime() - 5); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); flashSkip(5); seekTo(getCurTime() + 5); }
+      else if (e.key === "m" || e.key === "M") { vid.muted = !vid.muted; syncMuteIcon(); }
+      else if (e.key === "f" || e.key === "F") { fsBtn.click(); }
+    };
+    window.addEventListener("keydown", onKey);
+    activeVideoCleanup = () => {
+      clearTimeout(idleTimer);
+      clearTimeout(tapTimer);
+      window.removeEventListener("keydown", onKey);
+    };
+
+    syncMuteIcon();
+    syncPlayIcons();
+    loadSource(quality, 0);
     return;
   }
 

@@ -1,7 +1,9 @@
 package station
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -59,6 +61,7 @@ func StartDirectMediaServer(bindIP, token string) (*DirectMediaServer, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/direct/ping", s.handlePing)
 	mux.HandleFunc("/direct/file", s.handleFile)
+	mux.HandleFunc("/direct/probe", s.handleProbe)
 	mux.HandleFunc("/direct/stream", s.handleStream)
 
 	s.srv = &http.Server{
@@ -184,19 +187,19 @@ func (s *DirectMediaServer) handleFile(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, name, fi.ModTime(), f)
 }
 
-func findFFmpegBinary() string {
-	if p, err := exec.LookPath("ffmpeg"); err == nil && p != "" {
+func findMediaToolBinary(name string) string {
+	if p, err := exec.LookPath(name); err == nil && p != "" {
 		return p
 	}
 	candidates := []string{
-		"/opt/homebrew/bin/ffmpeg",
-		"/usr/local/bin/ffmpeg",
-		"/usr/bin/ffmpeg",
+		"/opt/homebrew/bin/" + name,
+		"/usr/local/bin/" + name,
+		"/usr/bin/" + name,
 	}
 	if runtime.GOOS == "windows" {
 		candidates = []string{
-			`C:\ffmpeg\bin\ffmpeg.exe`,
-			`C:\ProgramData\chocolatey\bin\ffmpeg.exe`,
+			`C:\ffmpeg\bin\` + name + `.exe`,
+			`C:\ProgramData\chocolatey\bin\` + name + `.exe`,
 		}
 	}
 	for _, c := range candidates {
@@ -207,9 +210,169 @@ func findFFmpegBinary() string {
 	return ""
 }
 
-// handleStream live-transcodes high-bitrate videos to ~2 Mbps 720p fragmented MP4
-// directly to HTTP stdout (zero disk writes, hardware VideoToolbox on macOS) so
-// 10-30 Mbps recordings play smoothly over mobile / P2P mesh links.
+func findFFmpegBinary() string {
+	return findMediaToolBinary("ffmpeg")
+}
+
+// handleProbe returns lightweight ffprobe metadata (duration, resolution, bitrate, size)
+// so the custom player can render an accurate timeline and pick the best quality preset.
+func (s *DirectMediaServer) handleProbe(w http.ResponseWriter, r *http.Request) {
+	setDirectCORS(w)
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET required", http.StatusMethodNotAllowed)
+		return
+	}
+	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	expStr := strings.TrimSpace(r.URL.Query().Get("exp"))
+	sig := strings.TrimSpace(r.URL.Query().Get("sig"))
+	expUnix, err := strconv.ParseInt(expStr, 10, 64)
+	if err != nil || !proto.VerifyDirectFile(s.token, rawPath, expUnix, sig, time.Now()) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	fullPath, _ := expandUserPath(rawPath)
+	fi, err := os.Stat(fullPath)
+	if err != nil || !fi.Mode().IsRegular() {
+		http.Error(w, "file not found", http.StatusNotFound)
+		return
+	}
+
+	resp := map[string]any{
+		"size":       fi.Size(),
+		"name":       filepath.Base(fullPath),
+		"has_ffmpeg": findFFmpegBinary() != "",
+	}
+	if ffprobe := findMediaToolBinary("ffprobe"); ffprobe != "" {
+		pctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		out, perr := exec.CommandContext(pctx, ffprobe,
+			"-v", "error",
+			"-print_format", "json",
+			"-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height",
+			fullPath,
+		).Output()
+		cancel()
+		if perr == nil {
+			var parsed struct {
+				Format struct {
+					Duration string `json:"duration"`
+					BitRate  string `json:"bit_rate"`
+				} `json:"format"`
+				Streams []struct {
+					CodecType string `json:"codec_type"`
+					CodecName string `json:"codec_name"`
+					Width     int    `json:"width"`
+					Height    int    `json:"height"`
+				} `json:"streams"`
+			}
+			if json.Unmarshal(out, &parsed) == nil {
+				if dur, err := strconv.ParseFloat(parsed.Format.Duration, 64); err == nil && dur > 0 {
+					resp["duration"] = dur
+				}
+				if br, err := strconv.ParseInt(parsed.Format.BitRate, 10, 64); err == nil && br > 0 {
+					resp["bitrate"] = br
+				}
+				hasAudio := false
+				for _, st := range parsed.Streams {
+					if st.CodecType == "video" && st.Width > 0 {
+						resp["width"] = st.Width
+						resp["height"] = st.Height
+						resp["codec"] = st.CodecName
+					} else if st.CodecType == "audio" {
+						hasAudio = true
+					}
+				}
+				resp["has_audio"] = hasAudio
+			}
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "private, max-age=60")
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func buildFFmpegStreamArgs(fullPath, quality string, seekSec float64, hwDecodeDarwin bool) []string {
+	maxW := 1280
+	vBitrate := "1400k"
+	vMaxrate := "1800k"
+	vBuf := "3000k"
+	aBitrate := "96k"
+	if quality == "540p" {
+		maxW = 960
+		vBitrate = "850k"
+		vMaxrate = "1100k"
+		vBuf = "2000k"
+		aBitrate = "64k"
+	}
+
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if seekSec > 0 && seekSec < 86400 {
+		args = append(args, "-ss", strconv.FormatFloat(seekSec, 'f', 2, 64))
+	}
+	if runtime.GOOS == "darwin" && hwDecodeDarwin {
+		// Full Apple Silicon Media Engine pipeline (GPU decode + scale_vt + h264_videotoolbox):
+		// ~8.5x real-time with practically zero CPU even when the machine is busy.
+		args = append(args,
+			"-hwaccel", "videotoolbox",
+			"-hwaccel_output_format", "videotoolbox_vld",
+			"-i", fullPath,
+			"-map", "0:v:0",
+			"-map", "0:a:0?",
+			"-vf", fmt.Sprintf("scale_vt=w=%d:h=-2", maxW),
+			"-c:v", "h264_videotoolbox",
+			"-b:v", vBitrate,
+			"-g", "60",
+			"-c:a", "aac",
+			"-b:a", aBitrate,
+			"-f", "mp4",
+			"-movflags", "frag_keyframe+empty_moov+default_base_moof",
+			"pipe:1",
+		)
+		return args
+	}
+	args = append(args,
+		"-i", fullPath,
+		"-map", "0:v:0",
+		"-map", "0:a:0?",
+		"-vf", fmt.Sprintf("scale='min(%d,iw)':-2", maxW),
+	)
+	if runtime.GOOS == "darwin" {
+		args = append(args,
+			"-c:v", "h264_videotoolbox",
+			"-pix_fmt", "yuv420p",
+			"-b:v", vBitrate,
+			"-g", "60",
+		)
+	} else {
+		args = append(args,
+			"-c:v", "libx264",
+			"-preset", "ultrafast",
+			"-tune", "zerolatency",
+			"-pix_fmt", "yuv420p",
+			"-crf", "26",
+			"-maxrate", vMaxrate,
+			"-bufsize", vBuf,
+			"-g", "60",
+		)
+	}
+	args = append(args,
+		"-c:a", "aac",
+		"-b:a", aBitrate,
+		"-f", "mp4",
+		"-movflags", "frag_keyframe+empty_moov+default_base_moof",
+		"pipe:1",
+	)
+	return args
+}
+
+// handleStream live-transcodes high-bitrate videos to 540p/720p fragmented MP4
+// directly to HTTP stdout (zero disk writes, full GPU VideoToolbox on macOS) with
+// fast -ss seeking so 10-30 Mbps recordings play smoothly over mobile P2P links.
 func (s *DirectMediaServer) handleStream(w http.ResponseWriter, r *http.Request) {
 	setDirectCORS(w)
 	if r.Method == http.MethodOptions {
@@ -251,83 +414,71 @@ func (s *DirectMediaServer) handleStream(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	args := []string{"-hide_banner", "-loglevel", "error"}
+	quality := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	if quality != "540p" {
+		quality = "720p"
+	}
+	var seekSec float64
 	if ss := strings.TrimSpace(r.URL.Query().Get("ss")); ss != "" {
 		if sec, serr := strconv.ParseFloat(ss, 64); serr == nil && sec > 0 && sec < 86400 {
-			args = append(args, "-ss", strconv.FormatFloat(sec, 'f', 2, 64))
+			seekSec = sec
 		}
 	}
-	args = append(args,
-		"-i", fullPath,
-		"-map", "0:v:0",
-		"-map", "0:a:0?",
-		"-vf", "scale='min(1280,iw)':-2",
-	)
-	if runtime.GOOS == "darwin" {
-		args = append(args,
-			"-c:v", "h264_videotoolbox",
-			"-pix_fmt", "yuv420p",
-			"-b:v", "2000k",
-			"-maxrate", "2400k",
-			"-bufsize", "4000k",
-			"-g", "60",
-		)
-	} else {
-		args = append(args,
-			"-c:v", "libx264",
-			"-preset", "ultrafast",
-			"-tune", "zerolatency",
-			"-pix_fmt", "yuv420p",
-			"-crf", "25",
-			"-maxrate", "2200k",
-			"-bufsize", "4000k",
-			"-g", "60",
-		)
-	}
-	args = append(args,
-		"-c:a", "aac",
-		"-b:a", "128k",
-		"-f", "mp4",
-		"-movflags", "frag_keyframe+empty_moov+default_base_moof",
-		"pipe:1",
-	)
 
-	cmd := exec.CommandContext(r.Context(), ffmpeg, args...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := cmd.Start(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer func() {
-		_ = cmd.Wait()
-	}()
+	runStream := func(hwDecode bool) (wroteAny bool, err error) {
+		args := buildFFmpegStreamArgs(fullPath, quality, seekSec, hwDecode)
+		cmd := exec.CommandContext(r.Context(), ffmpeg, args...)
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			return false, err
+		}
+		var stderrBuf bytes.Buffer
+		cmd.Stderr = &stderrBuf
+		if err := cmd.Start(); err != nil {
+			return false, err
+		}
+		defer func() {
+			_ = cmd.Wait()
+		}()
 
-	w.Header().Set("Content-Type", "video/mp4")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-
-	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 64<<10)
-	for {
-		n, rerr := stdout.Read(buf)
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
+		flusher, _ := w.(http.Flusher)
+		buf := make([]byte, 64<<10)
+		for {
+			n, rerr := stdout.Read(buf)
+			if n > 0 {
+				if !wroteAny {
+					w.Header().Set("Content-Type", "video/mp4")
+					w.Header().Set("Cache-Control", "no-store")
+					w.Header().Set("X-Content-Type-Options", "nosniff")
+					w.WriteHeader(http.StatusOK)
+					wroteAny = true
+				}
+				if _, werr := w.Write(buf[:n]); werr != nil {
+					return true, nil
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
 			}
-			if flusher != nil {
-				flusher.Flush()
+			if rerr != nil {
+				if rerr != io.EOF {
+					return wroteAny, rerr
+				}
+				break
 			}
 		}
-		if rerr != nil {
-			if rerr != io.EOF {
-				return
-			}
-			break
+		if !wroteAny {
+			return false, fmt.Errorf("ffmpeg produced no output: %s", strings.TrimSpace(stderrBuf.String()))
 		}
+		return true, nil
+	}
+
+	wrote, err := runStream(runtime.GOOS == "darwin")
+	if !wrote && err != nil && runtime.GOOS == "darwin" && r.Context().Err() == nil {
+		// Graceful fallback to CPU decode + VideoToolbox encode for exotic codecs (e.g. AV1/VP9)
+		wrote, err = runStream(false)
+	}
+	if !wrote && err != nil && r.Context().Err() == nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
 	}
 }
