@@ -3566,20 +3566,310 @@ async function renderPreviewStage() {
   }
 
   if (entry.kind === "audio") {
+    stage.innerHTML = `<div class="muted">${t("artLoading")}</div>`;
     const best = await resolveBestMediaURLs(previewState.node, entry.path);
     if (previewState.entries[previewState.idx] !== entry) return;
-    if (dlBtn && best.direct) dlBtn.href = best.dlUrl;
-    stage.innerHTML = `
-      <div class="pv-audio-card">
-        <div class="art-ico-tile audio">${ART_ICONS.audio}</div>
-        <div style="font-weight:700;text-align:center;overflow-wrap:anywhere">${esc(entry.name)}</div>
-        <div class="muted" style="font-family:var(--mono);font-size:11.5px">${fmtBytes(entry.size)}</div>
-        <audio controls autoplay src="${esc(best.url)}"></audio>
-      </div>`;
-    const aud = stage.querySelector("audio");
-    if (aud && best.direct) {
-      aud.addEventListener("error", () => { aud.src = best.fallbackUrl; aud.load(); }, { once: true });
+
+    let probe = null;
+    if (best.direct && best.probeUrl) {
+      try {
+        const pr = await fetch(best.probeUrl, { mode: "cors", cache: "no-store" });
+        if (pr.ok) probe = await pr.json();
+      } catch {}
+      if (previewState.entries[previewState.idx] !== entry) return;
     }
+    if (probe && probe.size > 0) {
+      entry.size = probe.size;
+    } else if (!entry.size) {
+      try {
+        const hr = await fetch(best.url, { method: "HEAD", mode: best.direct ? "cors" : "same-origin" });
+        const cl = Number(hr.headers.get("Content-Length") || 0);
+        if (cl > 0) entry.size = cl;
+      } catch {}
+      if (previewState.entries[previewState.idx] !== entry) return;
+    }
+    if (dlBtn && best.direct) dlBtn.href = best.dlUrl;
+
+    const isZh = state.lang === "zh";
+    let relayMode = !best.direct;
+    let totalDur = Number(probe?.duration || 0);
+    const ext = (entry.name.split(".").pop() || "audio").toUpperCase();
+    const specParts = [ext];
+    if (probe?.audio_codec && probe.audio_codec.toUpperCase() !== ext) specParts.push(probe.audio_codec.toUpperCase());
+    if (probe?.sample_rate) specParts.push(`${(probe.sample_rate / 1000).toFixed(probe.sample_rate % 1000 === 0 ? 0 : 1)} kHz`);
+    if (probe?.channels) specParts.push(probe.channels === 1 ? "Mono" : probe.channels === 2 ? "Stereo" : `${probe.channels}ch`);
+    if (probe?.bitrate) specParts.push(fmtBitrateMbps(probe.bitrate));
+    if (entry.size > 0) specParts.push(fmtBytes(entry.size));
+
+    const modeTag = relayMode ? (isZh ? "流式中转" : "Relay") : "P2P";
+    $("#pv-sub").textContent = fmtSub(modeTag);
+
+    stage.innerHTML = `
+      <div class="pv-audio-card" id="ap-card">
+        <div class="ap-head">
+          <span class="vp-badge"><span class="vp-dot ${relayMode ? "relay" : ""}" id="ap-dot"></span><span id="ap-mode">${esc(modeTag)}</span></span>
+          <span class="vp-badge">${esc(specParts.slice(0, 3).join(" · "))}</span>
+        </div>
+        <div class="ap-viz-box">
+          <canvas class="ap-viz" id="ap-viz"></canvas>
+        </div>
+        <div class="ap-title">${esc(entry.name)}</div>
+        <div class="ap-sub">${esc(specParts.join(" · "))}</div>
+        <div>
+          <div class="vp-scrub-hit" id="ap-scrub">
+            <div class="vp-scrub-tip hidden" id="ap-scrub-tip">00:00</div>
+            <div class="vp-scrub-track">
+              <div class="vp-scrub-buf" id="ap-buf" style="width:0%"></div>
+              <div class="vp-scrub-fill" id="ap-fill" style="width:0%"></div>
+              <div class="vp-scrub-thumb" id="ap-thumb" style="left:0%"></div>
+            </div>
+          </div>
+          <div class="ap-time-row">
+            <span id="ap-cur">00:00</span>
+            <span id="ap-dur">${totalDur > 0 ? fmtMediaTime(totalDur) : "--:--"}</span>
+          </div>
+        </div>
+        <div class="ap-transport">
+          <button type="button" class="vp-btn" id="ap-back5" title="-5s">-5s</button>
+          <button type="button" class="ap-play-main" id="ap-play" aria-label="Play / Pause"></button>
+          <button type="button" class="vp-btn" id="ap-fwd5" title="+5s">+5s</button>
+        </div>
+        <div class="ap-foot">
+          <div class="vp-grp">
+            <button type="button" class="vp-btn" id="ap-loop" title="${isZh ? "循环播放" : "Loop"}"><svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span>${isZh ? "循环" : "Loop"}</span></button>
+            <button type="button" class="vp-btn" id="ap-speed">1x</button>
+          </div>
+          <div class="ap-vol-wrap">
+            <button type="button" class="vp-btn" id="ap-mute" title="Mute"></button>
+            <input type="range" class="ap-vol-slider" id="ap-vol" min="0" max="1" step="0.02" value="1" />
+          </div>
+        </div>
+        <audio id="ap-audio" preload="auto" crossorigin="anonymous"></audio>
+      </div>`;
+
+    const card = $("#ap-card");
+    const aud = $("#ap-audio");
+    const canvas = $("#ap-viz");
+    const playBtn = $("#ap-play");
+    const loopBtn = $("#ap-loop");
+    const speedBtn = $("#ap-speed");
+    const muteBtn = $("#ap-mute");
+    const volSlider = $("#ap-vol");
+    const scrub = $("#ap-scrub");
+    const scrubTip = $("#ap-scrub-tip");
+    const fillEl = $("#ap-fill");
+    const bufEl = $("#ap-buf");
+    const thumbEl = $("#ap-thumb");
+    const curEl = $("#ap-cur");
+    const durEl = $("#ap-dur");
+
+    const ICO_PLAY = `<svg viewBox="0 0 24 24" style="margin-left:2px"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>`;
+    const ICO_PAUSE = `<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/></svg>`;
+    const ICO_VOL = `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
+    const ICO_MUTE = `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+
+    const speeds = [0.75, 1, 1.25, 1.5, 2];
+    let speedIdx = 1;
+    let dragging = false;
+    let dragSec = 0;
+    let closed = false;
+    let rafId = 0;
+    let audioCtx = null;
+    let analyser = null;
+    let freqData = null;
+
+    card.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+    card.addEventListener("touchmove", (e) => e.stopPropagation(), { passive: true });
+
+    const ensureAnalyser = () => {
+      if (analyser) {
+        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        audioCtx = new AC();
+        const srcNode = audioCtx.createMediaElementSource(aud);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.8;
+        srcNode.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+      } catch {
+        analyser = null;
+      }
+    };
+
+    const drawViz = (ts) => {
+      if (closed || !canvas) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = canvas.clientWidth || 440;
+      const h = canvas.clientHeight || 112;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+        const bars = 36;
+        const gap = 4;
+        const bw = Math.max(3, (w - 24 - gap * (bars - 1)) / bars);
+        const startX = (w - (bars * bw + (bars - 1) * gap)) / 2;
+        const grad = ctx.createLinearGradient(0, h, 0, 10);
+        grad.addColorStop(0, "#60a5fa");
+        grad.addColorStop(0.55, "#a78bfa");
+        grad.addColorStop(1, "#34d399");
+        ctx.fillStyle = grad;
+
+        let hasLive = false;
+        if (analyser && freqData && !aud.paused) {
+          analyser.getByteFrequencyData(freqData);
+          for (let i = 0; i < freqData.length; i++) if (freqData[i] > 2) { hasLive = true; break; }
+        }
+        const tSec = (ts || 0) / 1000;
+        for (let i = 0; i < bars; i++) {
+          let norm = 0.08;
+          if (hasLive) {
+            const idx = Math.min(freqData.length - 1, Math.floor((i / bars) * (freqData.length * 0.72)));
+            norm = Math.max(0.08, freqData[idx] / 255);
+          } else if (!aud.paused) {
+            norm = 0.16 + 0.32 * Math.abs(Math.sin(tSec * 4.2 + i * 0.42)) * Math.abs(Math.cos(tSec * 2.1 + i * 0.2));
+          } else {
+            norm = 0.08 + 0.05 * Math.sin(i * 0.55);
+          }
+          const bh = Math.max(5, norm * (h - 24));
+          const x = startX + i * (bw + gap);
+          const y = (h - bh) / 2;
+          ctx.beginPath();
+          ctx.roundRect(x, y, bw, bh, 3);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      rafId = requestAnimationFrame(drawViz);
+    };
+
+    const getDur = () => (Number.isFinite(aud.duration) && aud.duration > 0) ? aud.duration : totalDur;
+    const syncTime = () => {
+      const dur = getDur();
+      const cur = dragging ? dragSec : (aud.currentTime || 0);
+      const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+      fillEl.style.width = `${pct}%`;
+      thumbEl.style.left = `${pct}%`;
+      curEl.textContent = fmtMediaTime(cur);
+      durEl.textContent = dur > 0 ? fmtMediaTime(dur) : "--:--";
+      if (dur > 0 && aud.buffered && aud.buffered.length > 0) {
+        bufEl.style.width = `${Math.max(0, Math.min(100, (aud.buffered.end(aud.buffered.length - 1) / dur) * 100))}%`;
+      }
+    };
+    const syncIcons = () => {
+      playBtn.innerHTML = aud.paused ? ICO_PLAY : ICO_PAUSE;
+      muteBtn.innerHTML = (aud.muted || aud.volume === 0) ? ICO_MUTE : ICO_VOL;
+    };
+    const togglePlay = () => {
+      ensureAnalyser();
+      if (aud.paused) aud.play().catch(() => {});
+      else aud.pause();
+    };
+
+    const posToSec = (clientX) => {
+      const rect = scrub.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      return { ratio, sec: getDur() * ratio };
+    };
+    scrub.addEventListener("pointerdown", (e) => {
+      if (getDur() <= 0) return;
+      e.stopPropagation();
+      try { scrub.setPointerCapture(e.pointerId); } catch {}
+      dragging = true;
+      scrub.classList.add("dragging");
+      const { ratio, sec } = posToSec(e.clientX);
+      dragSec = sec;
+      scrubTip.textContent = fmtMediaTime(sec);
+      scrubTip.style.left = `${ratio * 100}%`;
+      scrubTip.classList.remove("hidden");
+      syncTime();
+    });
+    scrub.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const { ratio, sec } = posToSec(e.clientX);
+      dragSec = sec;
+      scrubTip.textContent = fmtMediaTime(sec);
+      scrubTip.style.left = `${ratio * 100}%`;
+      syncTime();
+    });
+    const finishDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      scrub.classList.remove("dragging");
+      scrubTip.classList.add("hidden");
+      try { aud.currentTime = dragSec; } catch {}
+      syncTime();
+    };
+    scrub.addEventListener("pointerup", finishDrag);
+    scrub.addEventListener("pointercancel", finishDrag);
+
+    playBtn.onclick = togglePlay;
+    $("#ap-back5").onclick = () => { try { aud.currentTime = Math.max(0, (aud.currentTime || 0) - 5); } catch {} syncTime(); };
+    $("#ap-fwd5").onclick = () => { const d = getDur(); try { aud.currentTime = d > 0 ? Math.min(d, (aud.currentTime || 0) + 5) : (aud.currentTime || 0) + 5; } catch {} syncTime(); };
+    loopBtn.onclick = () => { aud.loop = !aud.loop; loopBtn.classList.toggle("active", aud.loop); };
+    speedBtn.onclick = () => {
+      speedIdx = (speedIdx + 1) % speeds.length;
+      aud.playbackRate = speeds[speedIdx];
+      speedBtn.textContent = `${speeds[speedIdx]}x`;
+    };
+    muteBtn.onclick = () => { aud.muted = !aud.muted; syncIcons(); };
+    volSlider.oninput = () => { aud.volume = Number(volSlider.value); if (aud.volume > 0 && aud.muted) aud.muted = false; syncIcons(); };
+
+    aud.addEventListener("play", () => { ensureAnalyser(); syncIcons(); });
+    aud.addEventListener("pause", syncIcons);
+    aud.addEventListener("timeupdate", syncTime);
+    aud.addEventListener("progress", syncTime);
+    aud.addEventListener("loadedmetadata", () => {
+      if (Number.isFinite(aud.duration) && aud.duration > 0) totalDur = aud.duration;
+      syncTime();
+    });
+    aud.addEventListener("error", () => {
+      if (closed || (aud.error && aud.error.code === 1)) return;
+      if (!relayMode) {
+        relayMode = true;
+        directReachCache.delete(previewState.node);
+        $("#ap-dot")?.classList.add("relay");
+        if ($("#ap-mode")) $("#ap-mode").textContent = isZh ? "流式中转" : "Relay";
+        $("#pv-sub").textContent = fmtSub(isZh ? "流式中转" : "Relay");
+        if (dlBtn) dlBtn.href = best.fallbackDl;
+        aud.src = best.fallbackUrl;
+        aud.play().catch(() => {});
+      }
+    });
+
+    const onKey = (e) => {
+      if ($("#preview-modal")?.classList.contains("hidden")) return;
+      if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+      if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); $("#ap-back5").click(); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); $("#ap-fwd5").click(); }
+      else if (e.key === "l" || e.key === "L") { loopBtn.click(); }
+      else if (e.key === "m" || e.key === "M") { muteBtn.click(); }
+    };
+    window.addEventListener("keydown", onKey);
+    activeVideoCleanup = () => {
+      closed = true;
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("keydown", onKey);
+      try { aud.pause(); aud.removeAttribute("src"); aud.load(); } catch {}
+      if (audioCtx) { try { audioCtx.close(); } catch {} audioCtx = null; }
+    };
+
+    syncIcons();
+    aud.src = best.url;
+    aud.play().catch(() => {});
+    rafId = requestAnimationFrame(drawViz);
     return;
   }
 

@@ -255,7 +255,7 @@ func (s *DirectMediaServer) handleProbe(w http.ResponseWriter, r *http.Request) 
 		out, perr := exec.CommandContext(pctx, ffprobe,
 			"-v", "error",
 			"-print_format", "json",
-			"-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height",
+			"-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,sample_rate,channels",
 			fullPath,
 		).Output()
 		cancel()
@@ -266,10 +266,12 @@ func (s *DirectMediaServer) handleProbe(w http.ResponseWriter, r *http.Request) 
 					BitRate  string `json:"bit_rate"`
 				} `json:"format"`
 				Streams []struct {
-					CodecType string `json:"codec_type"`
-					CodecName string `json:"codec_name"`
-					Width     int    `json:"width"`
-					Height    int    `json:"height"`
+					CodecType  string `json:"codec_type"`
+					CodecName  string `json:"codec_name"`
+					Width      int    `json:"width"`
+					Height     int    `json:"height"`
+					SampleRate string `json:"sample_rate"`
+					Channels   int    `json:"channels"`
 				} `json:"streams"`
 			}
 			if json.Unmarshal(out, &parsed) == nil {
@@ -287,6 +289,15 @@ func (s *DirectMediaServer) handleProbe(w http.ResponseWriter, r *http.Request) 
 						resp["codec"] = st.CodecName
 					} else if st.CodecType == "audio" {
 						hasAudio = true
+						if _, ok := resp["audio_codec"]; !ok {
+							resp["audio_codec"] = st.CodecName
+							if sr, err := strconv.Atoi(st.SampleRate); err == nil && sr > 0 {
+								resp["sample_rate"] = sr
+							}
+							if st.Channels > 0 {
+								resp["channels"] = st.Channels
+							}
+						}
 					}
 				}
 				resp["has_audio"] = hasAudio
