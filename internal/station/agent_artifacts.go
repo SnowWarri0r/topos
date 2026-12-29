@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	sessionLogTailBytes = 16 << 20 // 16 MiB tail scan (fast even on 1 GB Claude logs with base64 images)
+	sessionLogTailBytes = 16 << 20 // 16 MiB tail scan (fast after stripping base64 image blobs)
 	agyLogTailBytes     = 8 << 20
-	fpMatchTailBytes    = 4 << 20 // 4 MiB tail scan for terminal->session fingerprint matching
+	fpFastTailBytes     = 512 << 10 // 512 KiB Pass-1 fast fingerprint scan
+	fpDeepTailBytes     = 4 << 20   // 4 MiB Pass-2 deep fingerprint scan
 )
 
 const artifactExtPattern = `(?:png|jpe?g|webp|gif|svg|avif|bmp|ico|mp4|webm|mov|m4v|mkv|ogv|mp3|wav|m4a|ogg|opus|flac|aac|pdf|html?|md|markdown)`
@@ -482,15 +483,48 @@ var (
 	envCtxTagRe   = regexp.MustCompile(`(?s)<environment_context>.*?</environment_context>`)
 )
 
+// stripDataImageBlobs removes huge inline base64 data URIs ("data:image/...;base64,...")
+// from a JSONL line in O(n) without regex backtracking so artifact path extraction stays <10ms
+// even on 16 MiB tails full of screenshots.
+func stripDataImageBlobs(line string) string {
+	if !strings.Contains(line, "data:image/") && !strings.Contains(line, "data:audio/") && !strings.Contains(line, "data:video/") {
+		return line
+	}
+	var out strings.Builder
+	out.Grow(4096)
+	i := 0
+	for i < len(line) {
+		idx := strings.Index(line[i:], "data:")
+		if idx < 0 {
+			out.WriteString(line[i:])
+			break
+		}
+		pos := i + idx
+		rest := line[pos:]
+		if strings.HasPrefix(rest, "data:image/") || strings.HasPrefix(rest, "data:audio/") || strings.HasPrefix(rest, "data:video/") {
+			out.WriteString(line[i:pos])
+			// Skip until closing JSON quote or whitespace
+			end := strings.IndexAny(rest, "\"'\n\r )")
+			if end < 0 {
+				break
+			}
+			i = pos + end
+			continue
+		}
+		out.WriteString(line[i : pos+5])
+		i = pos + 5
+	}
+	return out.String()
+}
+
 // scanSessionLogForPaths extracts artifact paths from a session .jsonl tail while
-// skipping system-injected instructions/memory/reminder blobs that are shared across
-// all sessions launched in $HOME.
+// skipping system-injected instructions/memory/reminder blobs and base64 media payloads.
 func (c *artifactCollector) scanSessionLogForPaths(tail, agentKind, source string) {
 	if tail == "" {
 		return
 	}
 	var b strings.Builder
-	b.Grow(len(tail) / 2)
+	b.Grow(64 << 10)
 	for _, line := range strings.Split(tail, "\n") {
 		if len(line) == 0 {
 			continue
@@ -522,6 +556,14 @@ func (c *artifactCollector) scanSessionLogForPaths(tail, agentKind, source strin
 			if strings.Contains(line, "<skills>") {
 				line = skillsTagRe.ReplaceAllString(line, "")
 			}
+		}
+		line = stripDataImageBlobs(line)
+		// Skip residual giant binary/encoded lines that cannot hold normal file paths
+		if len(line) > 512<<10 {
+			continue
+		}
+		if !strings.ContainsAny(line, "/\\") {
+			continue
 		}
 		b.WriteString(line)
 		b.WriteByte('\n')
@@ -589,21 +631,26 @@ func extractTerminalFingerprints(termText string) []string {
 	return out
 }
 
-func scoreSessionLogTail(path string, fps []string) (hits int, score int) {
+func scoreSessionLogTailBytes(path string, fps []string, maxBytes int64) (hits int, score int) {
 	if path == "" || len(fps) == 0 {
 		return 0, 0
 	}
-	tail := readFileTailString(path, fpMatchTailBytes)
+	tail := readFileTailString(path, maxBytes)
 	if tail == "" {
 		return 0, 0
 	}
-	for _, fp := range fps {
+	// Cap fingerprint checks per file to the top 10 most recent non-chrome lines for speed
+	check := fps
+	if len(check) > 10 {
+		check = check[:10]
+	}
+	for _, fp := range check {
 		if strings.Contains(tail, fp) {
 			hits++
 			score += utf8.RuneCountInString(fp)
 			continue
 		}
-		// Fallback for long lines wrapped across terminal columns: match leading 18 runes
+		// Fallback for long lines wrapped across terminal columns: match leading/trailing 18 runes
 		runes := []rune(fp)
 		if len(runes) > 20 {
 			prefix := string(runes[:18])
@@ -612,7 +659,6 @@ func scoreSessionLogTail(path string, fps []string) (hits int, score int) {
 				score += 18
 				continue
 			}
-			// Also try trailing 18 runes in case leading bullet/prefix differed
 			suffix := string(runes[len(runes)-18:])
 			if strings.Contains(tail, suffix) {
 				hits++
@@ -621,6 +667,14 @@ func scoreSessionLogTail(path string, fps []string) (hits int, score int) {
 		}
 	}
 	return hits, score
+}
+
+func scoreSessionLogTail(path string, fps []string) (hits int, score int) {
+	hits, score = scoreSessionLogTailBytes(path, fps, fpFastTailBytes)
+	if hits >= 2 {
+		return hits, score
+	}
+	return scoreSessionLogTailBytes(path, fps, fpDeepTailBytes)
 }
 
 func recentSessionLogs(home, agentKind string, maxFiles int) []string {
@@ -705,12 +759,31 @@ func matchSessionLogByFingerprints(candidates, fps []string) (bestPath string, b
 	if len(candidates) == 0 || len(fps) == 0 {
 		return "", 0, 0
 	}
+	// Pass 1: fast 512 KiB tail scan across candidates (early-exit on strong >=3 hit match)
 	for _, p := range candidates {
-		hits, score := scoreSessionLogTail(p, fps)
+		hits, score := scoreSessionLogTailBytes(p, fps, fpFastTailBytes)
 		if hits > bestHits || (hits == bestHits && score > bestScore) {
 			bestHits = hits
 			bestScore = score
 			bestPath = p
+		}
+		if bestHits >= 3 {
+			return bestPath, bestHits, bestScore
+		}
+	}
+	if bestHits >= 2 || bestScore >= 16 {
+		return bestPath, bestHits, bestScore
+	}
+	// Pass 2: deep 4 MiB tail scan (handles giant base64 tool outputs at EOF)
+	for _, p := range candidates {
+		hits, score := scoreSessionLogTailBytes(p, fps, fpDeepTailBytes)
+		if hits > bestHits || (hits == bestHits && score > bestScore) {
+			bestHits = hits
+			bestScore = score
+			bestPath = p
+		}
+		if bestHits >= 3 {
+			return bestPath, bestHits, bestScore
 		}
 	}
 	if bestHits >= 2 || bestScore >= 16 {

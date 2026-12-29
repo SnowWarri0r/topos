@@ -1918,6 +1918,14 @@ async function startPTY(node, pane, isRetry = false) {
           if (p) openRemotePathPreview(node, p);
           return;
         }
+        // Bare local paths emitted in OSC 8 hyperlinks by Codex/Claude (e.g. /Users/... or C:\...)
+        if (/^\/(?:Users|home|tmp|var|opt|mnt|Volumes|workspace|data|srv|root)\//i.test(uri) || /^[A-Za-z]:[\\/]/.test(uri)) {
+          let p = uri;
+          try { p = decodeURIComponent(p); } catch {}
+          p = p.replace(/#L?\d+(?:-L?\d+)?$/i, "");
+          if (p) openRemotePathPreview(node, p);
+          return;
+        }
         if (/^https?:\/\//i.test(uri)) {
           window.open(uri, "_blank", "noopener,noreferrer");
         }
