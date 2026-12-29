@@ -3,11 +3,14 @@ package station
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +59,7 @@ func StartDirectMediaServer(bindIP, token string) (*DirectMediaServer, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/direct/ping", s.handlePing)
 	mux.HandleFunc("/direct/file", s.handleFile)
+	mux.HandleFunc("/direct/stream", s.handleStream)
 
 	s.srv = &http.Server{
 		Handler:           mux,
@@ -178,4 +182,152 @@ func (s *DirectMediaServer) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.ServeContent(w, r, name, fi.ModTime(), f)
+}
+
+func findFFmpegBinary() string {
+	if p, err := exec.LookPath("ffmpeg"); err == nil && p != "" {
+		return p
+	}
+	candidates := []string{
+		"/opt/homebrew/bin/ffmpeg",
+		"/usr/local/bin/ffmpeg",
+		"/usr/bin/ffmpeg",
+	}
+	if runtime.GOOS == "windows" {
+		candidates = []string{
+			`C:\ffmpeg\bin\ffmpeg.exe`,
+			`C:\ProgramData\chocolatey\bin\ffmpeg.exe`,
+		}
+	}
+	for _, c := range candidates {
+		if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
+			return c
+		}
+	}
+	return ""
+}
+
+// handleStream live-transcodes high-bitrate videos to ~2 Mbps 720p fragmented MP4
+// directly to HTTP stdout (zero disk writes, hardware VideoToolbox on macOS) so
+// 10-30 Mbps recordings play smoothly over mobile / P2P mesh links.
+func (s *DirectMediaServer) handleStream(w http.ResponseWriter, r *http.Request) {
+	setDirectCORS(w)
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "GET or HEAD required", http.StatusMethodNotAllowed)
+		return
+	}
+	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	expStr := strings.TrimSpace(r.URL.Query().Get("exp"))
+	sig := strings.TrimSpace(r.URL.Query().Get("sig"))
+	expUnix, err := strconv.ParseInt(expStr, 10, 64)
+	if err != nil || !proto.VerifyDirectFile(s.token, rawPath, expUnix, sig, time.Now()) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	ffmpeg := findFFmpegBinary()
+	if ffmpeg == "" {
+		http.Error(w, "ffmpeg not available on station", http.StatusNotImplemented)
+		return
+	}
+
+	fullPath, _ := expandUserPath(rawPath)
+	fi, err := os.Stat(fullPath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if !fi.Mode().IsRegular() {
+		http.Error(w, "not a regular file", http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Type", "video/mp4")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if ss := strings.TrimSpace(r.URL.Query().Get("ss")); ss != "" {
+		if sec, serr := strconv.ParseFloat(ss, 64); serr == nil && sec > 0 && sec < 86400 {
+			args = append(args, "-ss", strconv.FormatFloat(sec, 'f', 2, 64))
+		}
+	}
+	args = append(args,
+		"-i", fullPath,
+		"-map", "0:v:0",
+		"-map", "0:a:0?",
+		"-vf", "scale='min(1280,iw)':-2",
+	)
+	if runtime.GOOS == "darwin" {
+		args = append(args,
+			"-c:v", "h264_videotoolbox",
+			"-pix_fmt", "yuv420p",
+			"-b:v", "2000k",
+			"-maxrate", "2400k",
+			"-bufsize", "4000k",
+			"-g", "60",
+		)
+	} else {
+		args = append(args,
+			"-c:v", "libx264",
+			"-preset", "ultrafast",
+			"-tune", "zerolatency",
+			"-pix_fmt", "yuv420p",
+			"-crf", "25",
+			"-maxrate", "2200k",
+			"-bufsize", "4000k",
+			"-g", "60",
+		)
+	}
+	args = append(args,
+		"-c:a", "aac",
+		"-b:a", "128k",
+		"-f", "mp4",
+		"-movflags", "frag_keyframe+empty_moov+default_base_moof",
+		"pipe:1",
+	)
+
+	cmd := exec.CommandContext(r.Context(), ffmpeg, args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer func() {
+		_ = cmd.Wait()
+	}()
+
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+
+	flusher, _ := w.(http.Flusher)
+	buf := make([]byte, 64<<10)
+	for {
+		n, rerr := stdout.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if rerr != nil {
+			if rerr != io.EOF {
+				return
+			}
+			break
+		}
+	}
 }

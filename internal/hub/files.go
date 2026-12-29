@@ -243,6 +243,7 @@ func (s *Server) handleNodeDirectURL(w http.ResponseWriter, r *http.Request, nod
 	s.mu.RUnlock()
 
 	directURL := ""
+	streamURL := ""
 	downloadURL := ""
 	if baseDirect != "" && s.cfg.Token != "" {
 		exp := time.Now().Add(2 * time.Hour).Unix()
@@ -253,12 +254,14 @@ func (s *Server) handleNodeDirectURL(w http.ResponseWriter, r *http.Request, nod
 			"sig":  {sig},
 		}
 		directURL = baseDirect + "/direct/file?" + dq.Encode()
+		streamURL = baseDirect + "/direct/stream?" + dq.Encode()
 		dq.Set("download", "1")
 		downloadURL = baseDirect + "/direct/file?" + dq.Encode()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"direct_url":            directURL,
+		"stream_url":            streamURL,
 		"download_url":          downloadURL,
 		"fallback_url":          fallbackURL,
 		"download_fallback_url": downloadFallbackURL,

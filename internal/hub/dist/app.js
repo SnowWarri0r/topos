@@ -2929,6 +2929,7 @@ async function resolveBestMediaURLs(node, filePath) {
     if (res && res.direct_url) {
       return {
         url: res.direct_url,
+        streamUrl: res.stream_url || "",
         dlUrl: res.download_url || res.direct_url,
         direct: true,
         fallbackUrl,
@@ -2936,7 +2937,7 @@ async function resolveBestMediaURLs(node, filePath) {
       };
     }
   } catch {}
-  return { url: fallbackUrl, dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
+  return { url: fallbackUrl, streamUrl: "", dlUrl: fallbackDl, direct: false, fallbackUrl, fallbackDl };
 }
 
 function nodeFileURL(node, filePath, download = false) {
@@ -3027,8 +3028,17 @@ async function renderPreviewStage() {
 
   const url = nodeFileURL(previewState.node, entry.path, false);
   const dlUrl = nodeFileURL(previewState.node, entry.path, true);
+  const fmtSub = (modeTag = "") => {
+    const parts = [previewState.node];
+    if (modeTag) parts.push(modeTag);
+    if (entry.size > 0) parts.push(fmtBytes(entry.size));
+    parts.push(entry.rel_path || entry.path);
+    return parts.join(" · ");
+  };
   $("#pv-title").textContent = entry.name;
-  $("#pv-sub").textContent = `${previewState.node} · ${fmtBytes(entry.size)} · ${entry.rel_path || entry.path}`;
+  $("#pv-sub").textContent = fmtSub();
+  const qBtn = $("#pv-quality");
+  if (qBtn) { qBtn.classList.add("hidden"); qBtn.classList.remove("btn-primary"); qBtn.onclick = null; }
   const dlBtn = $("#pv-download");
   if (dlBtn) {
     dlBtn.href = dlUrl;
@@ -3067,8 +3077,17 @@ async function renderPreviewStage() {
       if (previewState.entries[previewState.idx] !== entry) return;
       imgUrl = best.url;
       if (best.direct) {
-        $("#pv-sub").textContent = `${previewState.node} · P2P · ${fmtBytes(entry.size)} · ${entry.rel_path || entry.path}`;
+        $("#pv-sub").textContent = fmtSub("P2P");
         if (dlBtn) dlBtn.href = best.dlUrl;
+      }
+      if (!entry.size) {
+        fetch(best.url, { method: "HEAD", mode: best.direct ? "cors" : "same-origin" }).then((r) => {
+          const cl = Number(r.headers.get("Content-Length") || 0);
+          if (cl > 0 && previewState.entries[previewState.idx] === entry) {
+            entry.size = cl;
+            $("#pv-sub").textContent = fmtSub(best.direct ? "P2P" : "");
+          }
+        }).catch(() => {});
       }
     }
     stage.innerHTML = `<img class="pv-img" src="${esc(imgUrl)}" alt="${esc(entry.name)}" />`;
@@ -3086,24 +3105,62 @@ async function renderPreviewStage() {
     stage.innerHTML = `<div class="muted">${t("artLoading")}</div>`;
     const best = await resolveBestMediaURLs(previewState.node, entry.path);
     if (previewState.entries[previewState.idx] !== entry) return;
-    const modeTag = best.direct ? (state.lang === "zh" ? "P2P直连" : "P2P Direct") : (state.lang === "zh" ? "流式中转" : "Stream Relay");
-    $("#pv-sub").textContent = `${previewState.node} · ${modeTag} · ${fmtBytes(entry.size)} · ${entry.rel_path || entry.path}`;
-    if (dlBtn && best.direct) dlBtn.href = best.dlUrl;
-    stage.innerHTML = `<video class="pv-video" controls playsinline autoplay preload="auto" src="${esc(best.url)}"></video>`;
-    const vid = stage.querySelector(".pv-video");
-    if (vid && best.direct) {
-      let fellBack = false;
-      const fallbackNow = () => {
-        if (fellBack) return;
-        fellBack = true;
-        directReachCache.set(previewState.node, { url: "", ok: false, at: Date.now() });
-        $("#pv-sub").textContent = `${previewState.node} · ${state.lang === "zh" ? "流式中转" : "Stream Relay"} · ${fmtBytes(entry.size)} · ${entry.rel_path || entry.path}`;
-        if (dlBtn) dlBtn.href = best.fallbackDl;
-        vid.src = best.fallbackUrl;
-        vid.load();
-      };
-      vid.addEventListener("error", fallbackNow, { once: true });
+
+    // Hydrate real file size when opened via a bare terminal hyperlink (entry.size === 0)
+    if (!entry.size) {
+      try {
+        const hr = await fetch(best.url, { method: "HEAD", mode: best.direct ? "cors" : "same-origin" });
+        const cl = Number(hr.headers.get("Content-Length") || 0);
+        if (cl > 0) entry.size = cl;
+      } catch {}
+      if (previewState.entries[previewState.idx] !== entry) return;
     }
+
+    if (dlBtn && best.direct) dlBtn.href = best.dlUrl;
+
+    // Auto-pick Smooth 720p live hardware transcode (~2 Mbps) for huge videos (> 45 MB) over P2P
+    let useSmooth = !!(best.direct && best.streamUrl && entry.size > 45 * 1024 * 1024);
+
+    const mountVideo = (smooth) => {
+      useSmooth = smooth;
+      const src = (smooth && best.streamUrl) ? best.streamUrl : best.url;
+      const modeTag = smooth
+        ? (state.lang === "zh" ? "P2P 流畅720p" : "P2P 720p")
+        : best.direct
+          ? (state.lang === "zh" ? "P2P 原画" : "P2P Original")
+          : (state.lang === "zh" ? "流式中转" : "Stream Relay");
+      $("#pv-sub").textContent = fmtSub(modeTag);
+      if (qBtn && best.direct && best.streamUrl) {
+        qBtn.classList.remove("hidden");
+        qBtn.textContent = smooth
+          ? (state.lang === "zh" ? "切原画" : "Original")
+          : (state.lang === "zh" ? "流畅720p" : "720p Smooth");
+        qBtn.classList.toggle("btn-primary", !smooth);
+        qBtn.onclick = () => mountVideo(!useSmooth);
+      }
+      stage.innerHTML = `<video class="pv-video" controls playsinline autoplay preload="auto" src="${esc(src)}"></video>`;
+      const vid = stage.querySelector(".pv-video");
+      if (vid && best.direct) {
+        let fellBack = false;
+        vid.addEventListener("error", () => {
+          if (fellBack) return;
+          fellBack = true;
+          if (smooth) {
+            // If ffmpeg isn't installed on that station, fall back cleanly to P2P Original
+            mountVideo(false);
+            return;
+          }
+          directReachCache.set(previewState.node, { url: "", ok: false, at: Date.now() });
+          $("#pv-sub").textContent = fmtSub(state.lang === "zh" ? "流式中转" : "Stream Relay");
+          if (qBtn) qBtn.classList.add("hidden");
+          if (dlBtn) dlBtn.href = best.fallbackDl;
+          vid.src = best.fallbackUrl;
+          vid.load();
+        }, { once: true });
+      }
+    };
+
+    mountVideo(useSmooth);
     return;
   }
 
