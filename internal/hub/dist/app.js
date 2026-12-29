@@ -3324,7 +3324,7 @@ async function renderPreviewStage() {
       wrap?.classList.remove("idle");
       clearTimeout(idleTimer);
       if (!vid.paused && !dragging && (!qualPop || qualPop.classList.contains("hidden"))) {
-        idleTimer = setTimeout(() => wrap?.classList.add("idle"), 3000);
+        idleTimer = setTimeout(() => wrap?.classList.add("idle"), 4000);
       }
     };
 
@@ -3387,9 +3387,10 @@ async function renderPreviewStage() {
       bumpActivity();
     };
 
-    // Prevent scrubber/controls from triggering lightbox swipe gestures
-    controls.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+    // Prevent scrubber/controls from triggering lightbox swipe gestures & keep controls awake on interaction
+    controls.addEventListener("touchstart", (e) => { e.stopPropagation(); bumpActivity(); }, { passive: true });
     controls.addEventListener("touchmove", (e) => e.stopPropagation(), { passive: true });
+    controls.addEventListener("pointerdown", (e) => { e.stopPropagation(); bumpActivity(); });
 
     const posToSec = (clientX) => {
       const rect = scrub.getBoundingClientRect();
@@ -3492,9 +3493,12 @@ async function renderPreviewStage() {
     // Tap video to toggle controls (desktop click toggles play, mobile double-tap left/right skips 10s)
     let lastTapAt = 0;
     let tapTimer = null;
+    let lastPointerType = "";
+    vid.addEventListener("pointerdown", (e) => { lastPointerType = e.pointerType || ""; });
     vid.addEventListener("click", (e) => {
       if (qualPop && !qualPop.classList.contains("hidden")) {
         qualPop.classList.add("hidden");
+        bumpActivity();
         return;
       }
       const now = Date.now();
@@ -3509,17 +3513,26 @@ async function renderPreviewStage() {
         return;
       }
       lastTapAt = now;
-      const isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-      tapTimer = setTimeout(() => {
-        if (isTouch) {
-          if (wrap.classList.contains("idle")) bumpActivity();
-          else wrap.classList.add("idle");
-        } else {
-          togglePlay();
-        }
-      }, isTouch ? 240 : 0);
+      const isTouch = lastPointerType === "touch" || (lastPointerType !== "mouse" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+      if (!isTouch) {
+        togglePlay();
+        return;
+      }
+      // On touch: if controls are hidden, reveal immediately; if visible, hide after double-tap window
+      if (wrap.classList.contains("idle")) {
+        bumpActivity();
+      } else {
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => {
+          clearTimeout(idleTimer);
+          wrap.classList.add("idle");
+        }, 240);
+      }
     });
-    wrap.addEventListener("mousemove", bumpActivity);
+    // Only reveal on real mouse hover, never on synthetic mobile mousemove events triggered by touch taps
+    wrap.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "mouse") bumpActivity();
+    });
 
     vid.addEventListener("play", () => { syncPlayIcons(); bumpActivity(); });
     vid.addEventListener("pause", syncPlayIcons);
