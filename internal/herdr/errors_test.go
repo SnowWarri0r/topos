@@ -20,6 +20,24 @@ Error ID: 67cb2060-c340-4bdc-832c-1877bb26f6d3-15721
 		t.Fatal("expected non-empty error summary")
 	}
 
+	// Regression: assistant markdown summary mentioning another node's auth_required must NOT false-trigger!
+	assistantSummary := `
+  实测结果（刚才已立刻抓到 2 个现行，零误报）
+
+  • mbp/w16:p1（agy）→ status='blocked', alert_kind='auth_required'：⚠ Authentication expired. Please log back in.
+  • mbp/w1B:p1（newtake monitor）→ status='blocked', alert_kind='auth_required'：⚠ Authentication expired. Please log back in.
+
+  刷新页面即可在顶栏和 Agents 列表置顶位置直接看到红色登录告警。
+────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────
+Neon High | Pro | Auto │ snow │ Idle
+Context ████░░░░░░ 35% │ Usage ███████░░░ 73% (↻ 1m)
+`
+	if k, m := DetectTerminalError(assistantSummary); k != "" {
+		t.Fatalf("assistant prose summary false-triggered: %q (%q)", k, m)
+	}
+
 	// Historical mention BEFORE the last prompt must NOT false-trigger
 	historicalOnly := `
 > fix auth bug

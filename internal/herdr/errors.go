@@ -6,12 +6,16 @@ import (
 )
 
 var (
-	errANSIRe       = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
-	promptLineRe    = regexp.MustCompile(`^[>❯›]\s+\S`)
-	ruleOnlyRe      = regexp.MustCompile(`^[─━═\-_=|~·•\s]+$`)
-	httpFailRe      = regexp.MustCompile(`(?i)\b(status(?:\s+code)?\s*(?:401|403|429|500|502|503)|http\s*(?:401|403|429|500|502|503))\b`)
-	authPatterns    = []string{
+	errANSIRe      = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
+	promptLineRe   = regexp.MustCompile(`^[>❯›]\s+\S`)
+	barePromptRe   = regexp.MustCompile(`^[>❯›]\s*$`)
+	ruleOnlyRe     = regexp.MustCompile(`^[─━═\-_=|~·•\s]+$`)
+	bulletProseRe  = regexp.MustCompile(`^(?:[•◦▪▫\-*]|\d+[.)])\s+`)
+	httpFailRe     = regexp.MustCompile(`(?i)\b(status(?:\s+code)?\s*(?:401|403|429|500|502|503)|http\s*(?:401|403|429|500|502|503))\b`)
+	authPrefixes   = []string{
 		"authentication expired",
+		"authentication failed",
+		"authentication required",
 		"please log back in",
 		"please log in",
 		"please sign in",
@@ -19,6 +23,7 @@ var (
 		"login required",
 		"not logged in",
 		"session expired",
+		"your session has expired",
 		"re-authenticate",
 		"reauthenticate",
 		"verify your account",
@@ -27,39 +32,81 @@ var (
 		"token has expired",
 		"token expired",
 		"credentials expired",
+		"please authenticate",
+		"open this url to sign in",
 		"run `claude login`",
 		"run 'claude login'",
 		"run `codex login`",
 		"run 'codex login'",
-		"open this url to sign in",
-		"please authenticate",
 		"需要重新登录",
 		"登录已过期",
 		"认证已过期",
 	}
-	quotaPatterns = []string{
+	quotaPrefixes = []string{
 		"rate limit exceeded",
+		"rate limit reached",
 		"usage limit reached",
 		"quota exceeded",
 		"weekly limit reached",
 		"out of credits",
 		"429 too many requests",
 		"insufficient_quota",
-		"hit your limit",
+		"you've hit your limit",
+		"you have hit your limit",
 	}
-	fatalPatterns = []string{
+	fatalPrefixes = []string{
 		"error id:",
 		"fatal error:",
 		"apierror:",
-		"agent_prompt_stalled",
+		"api error:",
 		"unauthorized:",
 		"forbidden:",
 	}
 )
 
-// DetectTerminalError inspects the active bottom region of a pane's visible screen
-// (strictly after the last user prompt line when present) to surface blocking
-// auth-expired, quota, or fatal CLI errors that Herdr reports as idle/done.
+func stripLeadingErrGlyphs(s string) string {
+	cur := strings.TrimSpace(s)
+	for {
+		before := cur
+		for _, pfx := range []string{"⚠", "⚠️", "✕", "✖", "✗", "×", "✘", "❗", "!", "error:", "warning:", "fatal:", "failed:"} {
+			if len(cur) >= len(pfx) && strings.EqualFold(cur[:len(pfx)], pfx) {
+				cur = strings.TrimSpace(cur[len(pfx):])
+			}
+		}
+		if cur == before {
+			break
+		}
+	}
+	return cur
+}
+
+func isFooterChromeLine(line string) bool {
+	if barePromptRe.MatchString(line) || ruleOnlyRe.MatchString(line) {
+		return true
+	}
+	low := strings.ToLower(line)
+	if strings.HasPrefix(low, "context ") && strings.Contains(low, "usage ") {
+		return true
+	}
+	if strings.Contains(low, "│ idle") || strings.Contains(low, "│ working") || strings.Contains(low, "| idle") || strings.Contains(low, "| working") {
+		return true
+	}
+	if strings.Contains(low, "ask codex to do anything") ||
+		strings.Contains(low, "? for shortcuts") ||
+		strings.Contains(low, "? shortcuts") ||
+		strings.Contains(low, "focus sidebar") ||
+		strings.Contains(low, "press ctrl+b to send") ||
+		strings.Contains(low, "back to bottom") ||
+		strings.HasPrefix(low, "gpt-") ||
+		strings.HasPrefix(low, "└ tip:") {
+		return true
+	}
+	return false
+}
+
+// DetectTerminalError inspects the final output lines at the bottom of a pane's
+// visible screen to catch real CLI auth-expired, quota, or fatal error banners
+// without false-triggering on markdown bullet lists or prose discussing errors.
 func DetectTerminalError(raw string) (kind string, summary string) {
 	if strings.TrimSpace(raw) == "" {
 		return "", ""
@@ -71,18 +118,7 @@ func DetectTerminalError(raw string) (kind string, summary string) {
 	var lines []string
 	for _, l := range strings.Split(clean, "\n") {
 		t := strings.TrimSpace(l)
-		if t == "" || ruleOnlyRe.MatchString(t) {
-			continue
-		}
-		// Ignore status bar footer lines so they never pollute error detection
-		low := strings.ToLower(t)
-		if strings.HasPrefix(low, "context ") && strings.Contains(low, "usage ") {
-			continue
-		}
-		if strings.Contains(low, "ask codex to do anything") ||
-			strings.Contains(low, "? for shortcuts") ||
-			strings.Contains(low, "? shortcuts") ||
-			strings.Contains(low, "focus sidebar") {
+		if t == "" || isFooterChromeLine(t) {
 			continue
 		}
 		lines = append(lines, t)
@@ -91,8 +127,7 @@ func DetectTerminalError(raw string) (kind string, summary string) {
 		return "", ""
 	}
 
-	// Narrow to lines after the last prompt (e.g. "> test") so historical mentions
-	// earlier in the conversation never false-trigger.
+	// Narrow to lines after the last non-empty user prompt line (e.g. "> test")
 	startIdx := 0
 	for i := len(lines) - 1; i >= 0; i-- {
 		if promptLineRe.MatchString(lines[i]) {
@@ -104,66 +139,73 @@ func DetectTerminalError(raw string) (kind string, summary string) {
 	if len(tail) == 0 {
 		return "", ""
 	}
-	if len(tail) > 12 {
-		tail = tail[len(tail)-12:]
+	// Real CLI error banners sit right at the end of the turn (last <= 5 lines)
+	if len(tail) > 5 {
+		tail = tail[len(tail)-5:]
 	}
 
-	joined := strings.Join(tail, "\n")
-	lowJoined := strings.ToLower(joined)
-
-	// 1. Auth / Login required
-	for _, pat := range authPatterns {
-		if strings.Contains(lowJoined, pat) {
-			return "auth_required", compactErrorSnippet(tail, pat)
+	// Inspect each trailing line strictly by prefix after stripping CLI error glyphs,
+	// skipping markdown bullet items or prose/log quotations.
+	for i, line := range tail {
+		if bulletProseRe.MatchString(line) || strings.Contains(line, "→") || strings.Contains(line, "alert_kind") {
+			continue
+		}
+		norm := strings.ToLower(stripLeadingErrGlyphs(line))
+		if norm == "" {
+			continue
+		}
+		for _, pfx := range authPrefixes {
+			if strings.HasPrefix(norm, pfx) {
+				return "auth_required", compactErrorFromIndex(tail, i)
+			}
+		}
+		if strings.HasPrefix(norm, "oauth") && (strings.Contains(norm, "expired") || strings.Contains(norm, "login") || strings.Contains(norm, "sign in") || strings.Contains(norm, "verify")) {
+			return "auth_required", compactErrorFromIndex(tail, i)
 		}
 	}
-	if strings.Contains(lowJoined, "oauth") && (strings.Contains(lowJoined, "expired") || strings.Contains(lowJoined, "login") || strings.Contains(lowJoined, "sign in") || strings.Contains(lowJoined, "verify")) {
-		return "auth_required", compactErrorSnippet(tail, "oauth")
-	}
 
-	// 2. Quota / Rate limit
-	for _, pat := range quotaPatterns {
-		if strings.Contains(lowJoined, pat) {
-			return "quota", compactErrorSnippet(tail, pat)
+	for i, line := range tail {
+		if bulletProseRe.MatchString(line) || strings.Contains(line, "→") || strings.Contains(line, "alert_kind") {
+			continue
+		}
+		norm := strings.ToLower(stripLeadingErrGlyphs(line))
+		if norm == "" {
+			continue
+		}
+		for _, pfx := range quotaPrefixes {
+			if strings.HasPrefix(norm, pfx) {
+				return "quota", compactErrorFromIndex(tail, i)
+			}
 		}
 	}
 
-	// 3. Explicit fatal / warning+Error ID banner
-	for _, pat := range fatalPatterns {
-		if strings.Contains(lowJoined, pat) {
-			return "error", compactErrorSnippet(tail, pat)
+	for i, line := range tail {
+		if bulletProseRe.MatchString(line) || strings.Contains(line, "→") || strings.Contains(line, "alert_kind") {
+			continue
 		}
-	}
-	if strings.Contains(joined, "⚠") && httpFailRe.MatchString(joined) {
-		return "error", compactErrorSnippet(tail, "⚠")
+		norm := strings.ToLower(stripLeadingErrGlyphs(line))
+		if norm == "" {
+			continue
+		}
+		for _, pfx := range fatalPrefixes {
+			if strings.HasPrefix(norm, pfx) {
+				return "error", compactErrorFromIndex(tail, i)
+			}
+		}
+		if strings.HasPrefix(line, "⚠") && httpFailRe.MatchString(line) {
+			return "error", compactErrorFromIndex(tail, i)
+		}
 	}
 
 	return "", ""
 }
 
-func compactErrorSnippet(tail []string, matchPat string) string {
-	hitIdx := -1
-	for i, l := range tail {
-		if strings.Contains(strings.ToLower(l), matchPat) {
-			hitIdx = i
-			break
-		}
+func compactErrorFromIndex(tail []string, idx int) string {
+	end := idx + 2
+	if end > len(tail) {
+		end = len(tail)
 	}
-	var picked []string
-	if hitIdx >= 0 {
-		end := hitIdx + 2
-		if end > len(tail) {
-			end = len(tail)
-		}
-		picked = tail[hitIdx:end]
-	} else {
-		if len(tail) > 2 {
-			picked = tail[len(tail)-2:]
-		} else {
-			picked = tail
-		}
-	}
-	out := strings.Join(picked, " · ")
+	out := strings.Join(tail[idx:end], " · ")
 	if len(out) > 180 {
 		out = out[:177] + "..."
 	}
