@@ -71,7 +71,7 @@ func NewDaemon(cfg Config) (*Daemon, error) {
 		cfg.Interval = 3 * time.Second
 	}
 	if cfg.Version == "" {
-		cfg.Version = "0.6.0"
+		cfg.Version = "0.7.0"
 	}
 	mode := strings.ToLower(strings.TrimSpace(cfg.Backend))
 	if mode == "" {
