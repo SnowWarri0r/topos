@@ -237,7 +237,7 @@ func (d *Daemon) resizePTYSession(tr proto.TermResize) {
 	if sess == nil {
 		return
 	}
-	if tr.Cols >= 10 && tr.Rows >= 4 {
+	if tr.Cols >= 24 && tr.Rows >= 12 {
 		_ = sess.sendCmd(map[string]any{
 			"type": "terminal.resize",
 			"cols": tr.Cols,

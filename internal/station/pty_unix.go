@@ -157,7 +157,7 @@ func (d *Daemon) resizePTYSession(tr proto.TermResize) {
 	if sess == nil || sess.ptmx == nil {
 		return
 	}
-	if tr.Cols >= 10 && tr.Rows >= 4 {
+	if tr.Cols >= 24 && tr.Rows >= 12 {
 		_ = pty.Setsize(sess.ptmx, &pty.Winsize{Rows: tr.Rows, Cols: tr.Cols})
 	}
 }

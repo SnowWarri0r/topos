@@ -465,6 +465,8 @@ const state = {
   ptyRetryTimer: null,
   ptyRetries: 0,
   resizeObserver: null,
+  lastPTYCols: 0,
+  lastPTYRows: 0,
   sseConnected: false,
 };
 
@@ -1760,10 +1762,44 @@ function teardownPTY() {
     state.termWS = null;
   }
   state.ptyTarget = null;
+  state.lastPTYCols = 0;
+  state.lastPTYRows = 0;
   if (state.xterm) { try { state.xterm.dispose(); } catch {} state.xterm = null; }
   state.fitAddon = null;
   const host = $("#m-xterm");
   if (host) host.innerHTML = "";
+}
+
+function isPTYViewportSafe() {
+  if (!state.activeAgent || state.agentMode !== "pty") return false;
+  const pv = $("#preview-modal");
+  if (pv && !pv.classList.contains("hidden")) return false;
+  if (document.fullscreenElement || document.webkitFullscreenElement) return false;
+  const wrap = $("#m-pty-wrap");
+  const host = $("#m-xterm");
+  if (!wrap || wrap.classList.contains("hidden") || !host) return false;
+  return host.clientWidth >= 160 && host.clientHeight >= 160;
+}
+
+function fitAndSendPTYResize({ forceSend = false } = {}) {
+  if (!state.fitAddon || !state.xterm || !isPTYViewportSafe()) return;
+  try {
+    const dims = state.fitAddon.proposeDimensions?.();
+    if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return;
+    // Never collapse xterm/herdr PTY to a tiny sliver (e.g. landscape/fullscreen/keyboard glitch)
+    if (dims.cols < 24 || dims.rows < 12) return;
+    state.fitAddon.fit();
+    const cols = state.xterm.cols;
+    const rows = state.xterm.rows;
+    if (cols < 24 || rows < 12) return;
+    if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
+      if (forceSend || cols !== state.lastPTYCols || rows !== state.lastPTYRows) {
+        state.lastPTYCols = cols;
+        state.lastPTYRows = rows;
+        state.termWS.send(JSON.stringify({ type: "resize", cols, rows }));
+      }
+    }
+  } catch {}
 }
 
 function schedulePTYReconnect(node, pane) {
@@ -1827,12 +1863,7 @@ function setAgentMode(mode, note = "") {
     const wantTarget = `${state.activeAgent.node}|${state.activeAgent.pane}`;
     // Reuse live PTY ONLY if it belongs to the exact same (node, pane)
     if (state.termWS && state.termWS.readyState === WebSocket.OPEN && state.xterm && state.ptyTarget === wantTarget) {
-      requestAnimationFrame(() => {
-        try {
-          state.fitAddon?.fit();
-          state.termWS.send(JSON.stringify({ type: "resize", cols: state.xterm.cols, rows: state.xterm.rows }));
-        } catch {}
-      });
+      requestAnimationFrame(() => fitAndSendPTYResize());
     } else {
       startPTY(state.activeAgent.node, state.activeAgent.pane);
     }
@@ -1956,9 +1987,16 @@ async function startPTY(node, pane, isRetry = false) {
       try { term.dispose(); } catch {}
       return;
     }
-    try { fit.fit(); } catch {}
+    if (isPTYViewportSafe()) {
+      const dims = fit.proposeDimensions?.();
+      if (dims && dims.cols >= 24 && dims.rows >= 12) {
+        try { fit.fit(); } catch {}
+      }
+    }
     const cols = Math.max(40, term.cols || 100);
     const rows = Math.max(12, term.rows || 28);
+    state.lastPTYCols = cols;
+    state.lastPTYRows = rows;
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${proto}//${location.host}/ws/term?node=${encodeURIComponent(node)}&target=${encodeURIComponent(pane)}&cols=${cols}&rows=${rows}`;
     const ws = new WebSocket(wsUrl);
@@ -1999,7 +2037,7 @@ async function startPTY(node, pane, isRetry = false) {
       if ($("#m-upload-status")?.textContent === t("ptyReconnecting")) setUploadStatus("");
       const isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
       if (!isTouch) term.focus();
-      ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+      fitAndSendPTYResize({ forceSend: true });
     };
 
     ws.onmessage = (ev) => {
@@ -2038,13 +2076,7 @@ async function startPTY(node, pane, isRetry = false) {
     };
 
     state.resizeObserver = new ResizeObserver(() => {
-      if (!state.fitAddon || !state.xterm) return;
-      try {
-        state.fitAddon.fit();
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "resize", cols: state.xterm.cols, rows: state.xterm.rows }));
-        }
-      } catch {}
+      fitAndSendPTYResize();
     });
     state.resizeObserver.observe(host);
 
@@ -2357,12 +2389,20 @@ if (agentModalSheet) {
 
 // Keep Agent modal pinned cleanly above the mobile virtual keyboard and re-fit xterm.js
 let vvBaselineHeight = window.innerHeight;
+let vvLastWidth = window.innerWidth;
 function syncVisualViewport() {
   const vv = window.visualViewport;
   const h = vv ? vv.height : window.innerHeight;
+  const w = vv ? vv.width : window.innerWidth;
   const top = vv ? vv.offsetTop : 0;
-  if (h > vvBaselineHeight) vvBaselineHeight = h;
-  const kbOpen = window.innerWidth < 720 && (vvBaselineHeight - h > 120);
+  if (Math.abs(w - vvLastWidth) > 80) {
+    vvLastWidth = w;
+    vvBaselineHeight = h;
+  } else if (h > vvBaselineHeight) {
+    vvBaselineHeight = h;
+  }
+  const pvOpen = $("#preview-modal") && !$("#preview-modal").classList.contains("hidden");
+  const kbOpen = !pvOpen && w < 720 && (vvBaselineHeight - h > 120);
 
   document.documentElement.style.setProperty("--vvh", `${Math.round(h)}px`);
   document.documentElement.style.setProperty("--vv-top", `${Math.round(top)}px`);
@@ -2370,14 +2410,7 @@ function syncVisualViewport() {
   if (modal) modal.classList.toggle("kb-open", kbOpen);
 
   if (state.activeAgent && state.agentMode === "pty" && state.fitAddon && state.xterm) {
-    requestAnimationFrame(() => {
-      try {
-        state.fitAddon.fit();
-        if (state.termWS && state.termWS.readyState === WebSocket.OPEN) {
-          state.termWS.send(JSON.stringify({ type: "resize", cols: state.xterm.cols, rows: state.xterm.rows }));
-        }
-      } catch {}
-    });
+    requestAnimationFrame(() => fitAndSendPTYResize());
   } else if (state.activeAgent && state.agentMode === "snap") {
     const out = $("#m-term-out");
     if (out) out.scrollTop = out.scrollHeight;
@@ -2510,9 +2543,7 @@ function autoGrowPrompt() {
     promptLastHeight = nextH;
     promptInputEl.style.height = `${nextH}px`;
     if (state.activeAgent && state.agentMode === "pty" && state.fitAddon && state.xterm) {
-      requestAnimationFrame(() => {
-        try { state.fitAddon.fit(); } catch {}
-      });
+      requestAnimationFrame(() => fitAndSendPTYResize());
     }
   }
 }
@@ -3040,6 +3071,9 @@ function closeArtifactPreview() {
   hideModal($("#preview-modal"));
   const stage = $("#pv-stage");
   if (stage) setTimeout(() => { if ($("#preview-modal")?.classList.contains("hidden")) stage.innerHTML = ""; }, 420);
+  if (state.activeAgent && state.agentMode === "pty") {
+    setTimeout(() => fitAndSendPTYResize(), 120);
+  }
 }
 
 async function renderPreviewStage() {
@@ -4376,7 +4410,7 @@ if (snipBtn) snipBtn.onclick = () => {
     bar.classList.add("hidden");
   }
   if (state.activeAgent && state.agentMode === "pty" && state.fitAddon && state.xterm) {
-    requestAnimationFrame(() => { try { state.fitAddon.fit(); } catch {} });
+    requestAnimationFrame(() => fitAndSendPTYResize());
   }
 };
 
