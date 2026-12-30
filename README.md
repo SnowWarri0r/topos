@@ -41,6 +41,10 @@ go run ./cmd/topos --demo
 # Open http://127.0.0.1:9400 in your browser
 ```
 
+> **Install via an AI Coding Agent:** Point your coding agent at this repo (see [For AI Agents (Automated Setup)](#for-ai-agents-automated-setup) below), e.g.:
+>
+> `Read https://github.com/SnowWarri0r/topos/blob/main/README.md and install Topos on this machine according to the "For AI Agents" section.`
+
 ## Screenshots
 
 <table>
@@ -78,7 +82,7 @@ go run ./cmd/topos --demo
 | **Live Hardware Telemetry** | Streams CPU, load, RAM/Swap, disk free space, network Rx/Tx, EasyTier peer latency, macOS battery/pressure, and NVIDIA GPU (`nvidia-smi` util, VRAM, temp, power) with 7-day SQLite history & `ntfy` alerts. |
 | **Zero-Intrusion Herdr &amp; `tmux` Bridge** | Auto-detects [Herdr](https://herdr.dev/) and/or **`tmux`** (`--backend auto\|herdr\|tmux\|none`). Aggregates `claude`, `codex`, `agy` (Antigravity CLI), `opencode`, `aider`, `gemini`, and shell panes with exact session/workspace labels. |
 | **Interactive Mobile & Web PTY** | Built-in offline `xterm.js` attached directly to live Herdr or `tmux` panes across **macOS, Linux, and Windows**, with auto-growing multi-line input, touch/trackpad scrollback, and mobile quick keys. |
-| **Session-Isolated Artifacts & Live Port Preview** | Inspect images, HTTP `206` Range-streamed videos, Markdown & sandboxed HTML isolated per session — plus auto-discover & reverse-proxy local dev server ports (`localhost:5173/3000/8080`) directly to your phone without changing `--host` or firewall rules. |
+| **Session-Isolated Artifacts, P2P Pro Media & Live Port Preview** | Inspect images, P2P Direct (`:9408`) GPU-accelerated `540p / 720p / Original` streaming videos, Web Audio spectrum audio player, Markdown & sandboxed HTML isolated per session — plus auto-discover & reverse-proxy local dev server ports (`localhost:5173/3000/8080`) directly to your phone without changing `--host` or firewall rules. |
 | **Multi-Node Token Analytics** | Incrementally scans local logs from **Claude Code**, **Codex**, and **Antigravity CLI (`agy`)** on each machine (zero conversation text uploaded) — with Today / 7d / 30d / All-Time KPIs, cache hit rate, daily trend bars, and breakdowns by Agent, Device &amp; Model. |
 | **Smart Agent Watch Alerts** | Toggle the bell on any session to receive debounced completion or approval-needed push notifications (`ntfy` with clickable deep links & `Terminal`/`Artifacts` actions + in-app floating toasts). |
 | **Strict Opt-In 3-Scope Memory** | Never touches `~/.claude/projects/.../memory/`. Separates `local/` (device-only), `projects/<name>/` (per-device whitelist ACL), and `shared/` (explicit global). |
@@ -151,6 +155,115 @@ Expose 8 MCP tools (with `readOnlyHint` annotations for low-friction auto-approv
 Built-in safety valves:
 - **Server-Side Loop Circuit Breaker** (`max_hops=8` within a 90s continuous window): automatically counts rapid A↔B ping-pong chains server-side (`HTTP 429`) and resets after natural pauses or human intervention.
 - **Protected-Node Approval Gate** (`--approval-nodes work-laptop`): cross-machine calls targeting a protected device pause in `pending_approval`, render in **threaded conversation bubbles**, and push an `ntfy` alert with one-tap **Approve / Deny** notification actions.
+
+---
+
+## For AI Agents (Automated Setup)
+
+If a user asks you to install, join, or upgrade **Topos** on this machine, follow this deterministic playbook. Do **not** guess mesh IPs, tokens, or node roles — inspect the local environment first and ask the user only for missing values.
+
+### 1. Gather Required Inputs & Detect Environment
+
+Inspect the local OS/arch (`uname -sm` or `$env:PROCESSOR_ARCHITECTURE`), private mesh interface (`ip addr` / `ifconfig` / `ipconfig`, e.g. EasyTier/Tailscale/WireGuard), and whether `herdr`, `tmux`, `ffmpeg`, or `go` (`>= 1.24`) are already installed. Confirm any missing items with the user:
+
+| Parameter | Required For | Notes |
+| --- | --- | --- |
+| **Role** (`hub`, `station`, or `both`) | All | Typical setup: 1 always-on `hub` (+ optional `station`) + `station` on every desktop/laptop. |
+| **Hub Mesh IP & Port** (e.g. `10.100.0.1:9400`) | All | Must be a private mesh IP, **never** `0.0.0.0` on a public host. |
+| **Mesh CIDR** (e.g. `10.100.0.0/24`) | Hub | Passed to `--ui-trust-cidrs` for passwordless Web UI inside the encrypted mesh. |
+| **`TOPOS_TOKEN`** | All | New Hub: generate via `openssl rand -hex 24`. Joining an existing Hub: ask the user. |
+| **Node Name** (`--name`) | Station / MCP | Short identifier shown in Fleet & ACLs (e.g. `home-mac`, `gpu-rig`, `work-laptop`). |
+| **Protected Node?** | Hub | If this machine holds sensitive/work data, add its name to Hub's `--approval-nodes`. |
+| **Register MCP?** (`yes` / `no`) | Station | Configure `toposd mcp` in the user's installed coding agent(s). |
+
+### 2. Install Binaries (Prefer Pre-Built Release, Fallback to Source)
+
+Download matching static binaries from the latest GitHub Release (`https://github.com/SnowWarri0r/topos/releases/latest/download/<asset>`):
+
+| OS / Arch | Hub Binary (`topos`) | Station & MCP Binary (`toposd`) | Recommended Install Path |
+| --- | --- | --- | --- |
+| `darwin/arm64` | `topos-darwin-arm64` | `toposd-darwin-arm64` | `~/.local/bin/toposd` (or `/usr/local/bin/`) |
+| `darwin/amd64` | `topos-darwin-amd64` | `toposd-darwin-amd64` | `~/.local/bin/toposd` (or `/usr/local/bin/`) |
+| `linux/amd64` | `topos-linux-amd64` | `toposd-linux-amd64` | `/usr/local/bin/topos`, `/usr/local/bin/toposd` |
+| `linux/arm64` | `topos-linux-arm64` | `toposd-linux-arm64` | `/usr/local/bin/topos`, `/usr/local/bin/toposd` |
+| `windows/amd64` | *(run Hub on Linux/macOS)* | `toposd-windows-amd64.exe` | `%LOCALAPPDATA%\topos\toposd.exe` |
+
+Verify checksums against `SHA256SUMS.txt` from the same release, then `chmod +x`.
+If the user explicitly wants `main` or pre-built assets are unavailable, build from source (requires Go 1.24+, `CGO_ENABLED=0`):
+
+```bash
+git clone https://github.com/SnowWarri0r/topos.git && cd topos
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./bin/topos ./cmd/topos
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./bin/toposd ./cmd/toposd
+```
+
+### 3. Configure Persistent Auto-Start Service
+
+Use the templates in [deploy/](deploy/README.md) rather than leaving foreground processes running:
+
+- **Linux (`systemd`)**:
+  - Store secrets in `/etc/topos/hub.env` and/or `/etc/topos/station.env` with `chmod 600` (`TOPOS_TOKEN=...`, optional `TOPOS_MESH_PREFIX=10.100.0.`).
+  - Install `deploy/systemd/topos-hub.service` and/or `deploy/systemd/toposd.service` to `/etc/systemd/system/`, edit `--listen` / `--hub` / `--name`, then run `sudo systemctl daemon-reload && sudo systemctl enable --now topos-hub toposd`.
+- **macOS (`launchd` LaunchAgent)**:
+  - Copy `deploy/launchd/com.topos.station.plist` to `~/Library/LaunchAgents/com.topos.station.plist`, update binary path, `--hub`, `--name`, `TOPOS_TOKEN`, and `TOPOS_MESH_PREFIX`.
+  - Keep `<key>ProcessType</key><string>Interactive</string>` in the plist so macOS does not throttle Apple Silicon VideoToolbox transcoding.
+  - Load cleanly:
+    ```bash
+    launchctl bootout "gui/$(id -u)/com.topos.station" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.topos.station.plist
+    launchctl kickstart -k "gui/$(id -u)/com.topos.station"
+    ```
+- **Windows (Scheduled Task)**:
+  - Copy `toposd-windows-amd64.exe` to `%LOCALAPPDATA%\topos\toposd.exe` and run:
+    ```powershell
+    .\deploy\windows\install-task.ps1 -HubUrl "ws://<HUB_MESH_IP>:9400/ws/station" -Token "<TOPOS_TOKEN>" -NodeName "<NODE_NAME>"
+    ```
+  - Ensure Windows Firewall allows inbound TCP `9408` **only** on the private mesh interface if P2P Direct Media is desired (otherwise Topos automatically falls back to Hub relay).
+
+### 4. Register `toposd mcp` (Optional)
+
+Detect which coding agents are installed on the machine and register `toposd mcp` using the absolute path to `toposd` (pass `--token "$TOPOS_TOKEN"` or set `env.TOPOS_TOKEN` if the Hub requires auth from this machine):
+
+- **Codex**:
+  ```bash
+  codex mcp add topos -- /absolute/path/to/toposd mcp --hub http://<HUB_MESH_IP>:9400 --node <NODE_NAME>
+  ```
+- **Antigravity CLI (`agy`) / Generic `mcp_config.json`** (`~/.gemini/config/mcp_config.json`):
+  ```json
+  {
+    "mcpServers": {
+      "topos": {
+        "command": "/absolute/path/to/toposd",
+        "args": ["mcp", "--hub", "http://<HUB_MESH_IP>:9400", "--node", "<NODE_NAME>"]
+      }
+    }
+  }
+  ```
+
+### 5. Post-Install Verification Checklist
+
+Run these checks before reporting completion:
+
+```bash
+# 1. Hub health (on private mesh IP)
+curl -sf http://<HUB_MESH_IP>:9400/api/health
+
+# 2. Station P2P Direct Media listener (bound to private mesh IP :9408)
+curl -sf http://<NODE_MESH_IP>:9408/direct/ping   # expects {"ok":true}
+
+# 3. Confirm node appears online in Fleet
+curl -sf -H "Authorization: Bearer $TOPOS_TOKEN" http://<HUB_MESH_IP>:9400/api/fleet
+
+# 4. Optional: check ffmpeg for hardware-accelerated 540p/720p video & audio metadata probe
+command -v ffmpeg ffprobe || true
+```
+
+### 6. Agent Safety Guardrails
+
+- **Private mesh only**: Never bind Hub to `0.0.0.0:9400` on an internet-facing host, and never open ports `9400` or `9408` on public firewalls.
+- **No secret leakage**: Never commit `TOPOS_TOKEN`, mesh IPs, or `~/.topos/` state into any Git repository.
+- **Memory isolation**: Never scan or copy `~/.claude/projects/.../memory/` into `~/mesh-memory/`. Only write explicit opt-in memories to `local/`, `projects/<name>/`, or `shared/`.
+- **Upgrade flow**: To upgrade an existing node later, replace the `topos` / `toposd` binary and restart its service (`systemctl restart`, `launchctl kickstart -k`, or `Stop-ScheduledTask` → replace `.exe` → `Start-ScheduledTask`).
 
 ---
 

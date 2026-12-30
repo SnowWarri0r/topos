@@ -27,6 +27,8 @@
     <string>10.100.0.</string>
   </dict>
 
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
