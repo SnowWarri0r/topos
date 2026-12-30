@@ -66,6 +66,7 @@ func StartDirectMediaServer(bindIP, token string) (*DirectMediaServer, error) {
 	mux.HandleFunc("/direct/file", s.handleFile)
 	mux.HandleFunc("/direct/probe", s.handleProbe)
 	mux.HandleFunc("/direct/stream", s.handleStream)
+	mux.HandleFunc("/direct/upload", s.handleUpload)
 
 	s.srv = &http.Server{
 		Handler:           mux,
@@ -104,8 +105,8 @@ func (s *DirectMediaServer) Close() {
 
 func setDirectCORS(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Range")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Range, Content-Type")
 	w.Header().Set("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
 }
 
@@ -188,6 +189,92 @@ func (s *DirectMediaServer) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.ServeContent(w, r, name, fi.ModTime(), f)
+}
+
+// handleUpload streams raw binary request bodies directly into ~/.topos/uploads/
+// without Base64 overhead or Hub relay, authorized by an HMAC-signed upload token.
+func (s *DirectMediaServer) handleUpload(w http.ResponseWriter, r *http.Request) {
+	setDirectCORS(w)
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodPost && r.Method != http.MethodPut {
+		http.Error(w, "POST or PUT required", http.StatusMethodNotAllowed)
+		return
+	}
+	rawName := strings.TrimSpace(r.URL.Query().Get("filename"))
+	expStr := strings.TrimSpace(r.URL.Query().Get("exp"))
+	sig := strings.TrimSpace(r.URL.Query().Get("sig"))
+	expUnix, err := strconv.ParseInt(expStr, 10, 64)
+	if err != nil || !proto.VerifyDirectUpload(s.token, rawName, expUnix, sig, time.Now()) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if r.ContentLength > maxDirectFileSize {
+		http.Error(w, "file exceeds 2 GiB direct upload limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		home = os.TempDir()
+	}
+	dir := filepath.Join(home, ".topos", "uploads")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	tmp, err := os.CreateTemp(dir, ".upload-*.tmp")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	buf := make([]byte, 256<<10)
+	written, err := io.CopyBuffer(tmp, io.LimitReader(r.Body, maxDirectFileSize+1), buf)
+	closeErr := tmp.Close()
+	if err != nil {
+		http.Error(w, fmt.Sprintf("upload stream failed: %v", err), http.StatusBadRequest)
+		return
+	}
+	if closeErr != nil {
+		http.Error(w, closeErr.Error(), http.StatusInternalServerError)
+		return
+	}
+	if written == 0 {
+		http.Error(w, "empty file payload", http.StatusBadRequest)
+		return
+	}
+	if written > maxDirectFileSize {
+		http.Error(w, "file exceeds 2 GiB direct upload limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+	_ = os.Chmod(tmpPath, 0o644)
+
+	fname := fmt.Sprintf("%s-%s", time.Now().Format("20060102-150405"), sanitizeUploadFilename(rawName))
+	fullPath := filepath.Join(dir, fname)
+	if err := os.Rename(tmpPath, fullPath); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	cleanupTmp = false
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(proto.AgentUploadResp{
+		Path:     fullPath,
+		Filename: fname,
+		Size:     written,
+	})
 }
 
 func findMediaToolBinary(name string) string {

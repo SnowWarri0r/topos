@@ -271,6 +271,45 @@ func (s *Server) handleNodeDirectURL(w http.ResponseWriter, r *http.Request, nod
 	})
 }
 
+// handleNodeDirectUploadURL returns an HMAC-signed direct-mesh POST URL for streaming
+// raw binary uploads straight to a station's :9408 DirectMediaServer (up to 2 GiB).
+func (s *Server) handleNodeDirectUploadURL(w http.ResponseWriter, r *http.Request, nodeName string) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+	filename := strings.TrimSpace(r.URL.Query().Get("filename"))
+	if filename == "" {
+		filename = "upload.bin"
+	}
+
+	var baseDirect string
+	s.mu.RLock()
+	if st, ok := s.nodes[nodeName]; ok && st.Online {
+		baseDirect = strings.TrimRight(st.Hello.DirectURL, "/")
+	}
+	s.mu.RUnlock()
+
+	directUploadURL := ""
+	if baseDirect != "" && s.cfg.Token != "" {
+		exp := time.Now().Add(15 * time.Minute).Unix()
+		sig := proto.SignDirectUpload(s.cfg.Token, filename, exp)
+		dq := url.Values{
+			"filename": {filename},
+			"exp":      {strconv.FormatInt(exp, 10)},
+			"sig":      {sig},
+		}
+		directUploadURL = baseDirect + "/direct/upload?" + dq.Encode()
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"direct_upload_url": directUploadURL,
+		"fallback_url":      fmt.Sprintf("/api/agents/%s/upload", url.PathEscape(nodeName)),
+		"max_direct_bytes":  int64(2 << 30),
+		"max_relay_bytes":   int64(50 << 20),
+	})
+}
+
 func (s *Server) fetchFileChunkTimed(parent context.Context, nodeName string, req proto.FileReadReq) (proto.FileReadResp, error) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()

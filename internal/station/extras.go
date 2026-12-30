@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -254,6 +257,124 @@ func saveIncomingFile(req proto.FileSaveReq) (proto.FileSaveResp, error) {
 	return proto.FileSaveResp{
 		Path:     fullPath,
 		Filename: base,
-		Size:     len(data),
+		Size:     int64(len(data)),
+	}, nil
+}
+
+func isPrivateMeshIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		return true
+	}
+	// CGNAT 100.64.0.0/10 (Tailscale / EasyTier / carrier-grade private mesh)
+	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+		return true
+	}
+	return false
+}
+
+// pullIncomingFile streams a file peer-to-peer from another station's HMAC-signed
+// /direct/file endpoint directly to disk without Base64 overhead or Hub relay traffic.
+func pullIncomingFile(ctx context.Context, req proto.FilePullReq) (proto.FileSaveResp, error) {
+	rawURL := strings.TrimSpace(req.URL)
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "http" || u.Path != "/direct/file" {
+		return proto.FileSaveResp{}, fmt.Errorf("invalid direct pull URL")
+	}
+	ip := net.ParseIP(u.Hostname())
+	if !isPrivateMeshIP(ip) {
+		return proto.FileSaveResp{}, fmt.Errorf("direct pull target %q is not a private mesh IP", u.Hostname())
+	}
+
+	maxBytes := req.MaxBytes
+	if maxBytes <= 0 || maxBytes > maxDirectFileSize {
+		maxBytes = maxDirectFileSize
+	}
+
+	client := &http.Client{
+		Transport: &http.Transport{
+			DialContext: (&net.Dialer{
+				Timeout:   4 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			ResponseHeaderTimeout: 10 * time.Second,
+			DisableCompression:    true,
+		},
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return proto.FileSaveResp{}, err
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return proto.FileSaveResp{}, fmt.Errorf("direct pull connect failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return proto.FileSaveResp{}, fmt.Errorf("source HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
+	}
+	if resp.ContentLength > maxBytes {
+		return proto.FileSaveResp{}, fmt.Errorf("file exceeds %d byte direct transfer limit", maxBytes)
+	}
+
+	destDir := strings.TrimSpace(req.DestDir)
+	if destDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			home = os.TempDir()
+		}
+		destDir = filepath.Join(home, ".topos", "inbox")
+	} else {
+		destDir, _ = expandUserPath(destDir)
+	}
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return proto.FileSaveResp{}, err
+	}
+
+	base := filepath.Base(strings.ReplaceAll(strings.TrimSpace(req.Filename), `\`, "/"))
+	if base == "" || base == "." || base == ".." || base == "/" {
+		base = fmt.Sprintf("file-%s.bin", time.Now().Format("20060102-150405"))
+	}
+
+	tmp, err := os.CreateTemp(destDir, ".pull-*.tmp")
+	if err != nil {
+		return proto.FileSaveResp{}, err
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	buf := make([]byte, 256<<10)
+	written, err := io.CopyBuffer(tmp, io.LimitReader(resp.Body, maxBytes+1), buf)
+	closeErr := tmp.Close()
+	if err != nil {
+		return proto.FileSaveResp{}, fmt.Errorf("direct pull stream failed: %w", err)
+	}
+	if closeErr != nil {
+		return proto.FileSaveResp{}, closeErr
+	}
+	if written > maxBytes {
+		return proto.FileSaveResp{}, fmt.Errorf("file exceeds %d byte direct transfer limit", maxBytes)
+	}
+	_ = os.Chmod(tmpPath, 0o644)
+
+	fullPath := filepath.Join(destDir, base)
+	if err := os.Rename(tmpPath, fullPath); err != nil {
+		return proto.FileSaveResp{}, err
+	}
+	cleanupTmp = false
+
+	return proto.FileSaveResp{
+		Path:     fullPath,
+		Filename: base,
+		Size:     written,
 	}, nil
 }

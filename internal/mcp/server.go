@@ -101,7 +101,7 @@ func NewServer(hubHTTPURL, nodeName, token, memRoot string) (*Server, error) {
 		Token:      token,
 		Self:       detectSelfIdentity(nodeName),
 		MemStore:   ms,
-		HTTP:       &http.Client{Timeout: 100 * time.Second},
+		HTTP:       &http.Client{Timeout: 10 * time.Minute},
 	}, nil
 }
 
@@ -326,7 +326,7 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "topos_send_file",
-			"description": "Transfer a local file (artifact, screenshot, build output, log, up to 24 MB) from this device to another online Topos node. Files land in ~/.topos/inbox/ by default unless dest_dir is specified.",
+			"description": "Transfer a local file (artifact, video, build output, log, up to 2 GB via P2P direct mesh streaming or 24 MB over Hub relay fallback) from this device to another online Topos node. Files land in ~/.topos/inbox/ by default unless dest_dir is specified.",
 			"annotations": actionTool,
 			"inputSchema": map[string]any{
 				"type":     "object",

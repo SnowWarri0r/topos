@@ -101,7 +101,7 @@ const I18N = {
     uploadOk: "Uploaded → ",
     uploadMultiOk: "Uploaded {n} files",
     uploadErr: "File upload failed: ",
-    uploadTooLarge: "File exceeds 50 MB limit",
+    uploadTooLarge: "File exceeds limit (2 GB P2P / 50 MB relay)",
     uploadBtnTitle: "Upload files or images (multi-select, paste, or drag & drop)",
     modeArt: "Artifacts",
     filesBtn: "Files",
@@ -310,7 +310,7 @@ const I18N = {
     uploadOk: "已上传 → ",
     uploadMultiOk: "已上传 {n} 个文件",
     uploadErr: "文件上传失败: ",
-    uploadTooLarge: "单个文件不能超过 50 MB",
+    uploadTooLarge: "单个文件超过上限（P2P 直传 2 GB / 中转 50 MB）",
     uploadBtnTitle: "上传文件或图片到目标电脑（支持多选、粘贴或拖拽）",
     modeArt: "产物",
     filesBtn: "产物",
@@ -2277,6 +2277,63 @@ function setUploadStatus(text, isErr = false) {
   el.classList.remove("hidden");
 }
 
+async function tryDirectUploadFile(node, file, onProgress) {
+  if (location.protocol !== "http:") return null;
+  const fname = file.name || "upload.bin";
+  let info = null;
+  try {
+    info = await api(`/api/nodes/${encodeURIComponent(node)}/direct-upload-url?${new URLSearchParams({ filename: fname }).toString()}`);
+  } catch {
+    return null;
+  }
+  const directUrl = info?.direct_upload_url || "";
+  if (!directUrl) return null;
+  let baseDirect = "";
+  try { baseDirect = new URL(directUrl).origin; } catch {}
+  if (!baseDirect) return null;
+  const reachable = await checkDirectReachable(node, baseDirect);
+  if (!reachable) return null;
+
+  return await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const t0 = performance.now();
+    xhr.open("POST", directUrl, true);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (ev) => {
+      if (!onProgress || !ev.lengthComputable || ev.total <= 0) return;
+      const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+      const sec = Math.max(0.05, (performance.now() - t0) / 1000);
+      const bps = ev.loaded / sec;
+      onProgress(pct, bps);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const data = JSON.parse(xhr.responseText || "{}");
+          const sec = Math.max(0.001, (performance.now() - t0) / 1000);
+          resolve({ ...data, _mode: "p2p", _bps: (data.size || file.size || 0) / sec });
+        } catch {
+          reject(new Error("invalid direct upload response"));
+        }
+      } else {
+        reject(new Error(xhr.responseText?.trim() || `HTTP ${xhr.status}`));
+      }
+    };
+    xhr.onerror = () => {
+      directReachCache.delete(node);
+      resolve(null); // allow seamless fallback to Hub relay
+    };
+    xhr.onabort = () => resolve(null);
+    xhr.send(file);
+  });
+}
+
+function fmtSpeedBps(bps) {
+  if (!bps || bps <= 0) return "";
+  if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
+  return `${Math.max(1, Math.round(bps / 1024))} KB/s`;
+}
+
 async function uploadImageFiles(files) {
   const list = Array.from(files || []).filter(Boolean);
   if (!state.activeAgent || list.length === 0) return;
@@ -2284,34 +2341,62 @@ async function uploadImageFiles(files) {
   const btn = $("#m-img-btn");
   if (btn) { btn.disabled = true; btn.innerHTML = SVG_SPIN; }
 
+  const node = state.activeAgent.node;
   let uploadedCount = 0;
   let totalBytes = 0;
   let lastPath = "";
   let lastErr = "";
+  let lastMode = "";
+  let lastBps = 0;
 
   try {
     for (let i = 0; i < list.length; i++) {
       const file = list[i];
-      if (file.size > 50 * 1024 * 1024) {
+      if (file.size > 2 * 1024 * 1024 * 1024) {
         lastErr = `${file.name || "file"}: ${t("uploadTooLarge")}`;
         continue;
       }
       const prefix = list.length > 1 ? `(${i + 1}/${list.length}) ` : "";
       setUploadStatus(`${prefix}${t("uploadingImg")} ${file.name || ""}`.trim(), false);
 
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(new Error("file read failed"));
-        reader.readAsDataURL(file);
-      });
-      const res = await api(`/api/agents/${encodeURIComponent(state.activeAgent.node)}/upload`, {
-        method: "POST",
-        body: JSON.stringify({
-          filename: file.name || `file-${i + 1}.bin`,
-          data_b64: dataUrl,
-        }),
-      });
+      let res = null;
+      try {
+        res = await tryDirectUploadFile(node, file, (pct, bps) => {
+          const spd = fmtSpeedBps(bps);
+          setUploadStatus(`${prefix}P2P ${pct}%${spd ? " · " + spd : ""} · ${file.name || ""}`.trim(), false);
+        });
+      } catch (directErr) {
+        // Explicit server rejection (e.g. 413 / 403) shouldn't silently fall back unless small enough
+        if (file.size > 50 * 1024 * 1024) {
+          lastErr = `${file.name || "file"}: ${directErr.message}`;
+          continue;
+        }
+      }
+
+      if (!res) {
+        if (file.size > 50 * 1024 * 1024) {
+          lastErr = `${file.name || "file"}: ${t("uploadTooLarge")}`;
+          continue;
+        }
+        const t0 = performance.now();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("file read failed"));
+          reader.readAsDataURL(file);
+        });
+        res = await api(`/api/agents/${encodeURIComponent(node)}/upload`, {
+          method: "POST",
+          body: JSON.stringify({
+            filename: file.name || `file-${i + 1}.bin`,
+            data_b64: dataUrl,
+          }),
+        });
+        const sec = Math.max(0.001, (performance.now() - t0) / 1000);
+        res._mode = "relay";
+        res._bps = (res.size || file.size || 0) / sec;
+      }
+
       const remotePath = res.path || "";
       if (remotePath) {
         const formatted = /\s/.test(remotePath) ? `"${remotePath}"` : remotePath;
@@ -2323,6 +2408,8 @@ async function uploadImageFiles(files) {
         uploadedCount++;
         totalBytes += (res.size || file.size || 0);
         lastPath = remotePath;
+        lastMode = res._mode || "";
+        lastBps = res._bps || 0;
       }
     }
 
@@ -2333,11 +2420,14 @@ async function uploadImageFiles(files) {
       keepCaretVisible(inp);
     }
 
-    const kb = Math.max(1, Math.round(totalBytes / 1024));
+    const sizeTxt = fmtBytes(totalBytes);
+    const modeTxt = lastMode === "p2p" ? "P2P" : (lastMode === "relay" ? (state.lang === "zh" ? "中转" : "Relay") : "");
+    const spdTxt = lastBps > 0 ? fmtSpeedBps(lastBps) : "";
+    const meta = [sizeTxt, modeTxt, spdTxt].filter(Boolean).join(" · ");
     if (uploadedCount > 1) {
-      setUploadStatus(`${t("uploadMultiOk").replace("{n}", String(uploadedCount))} (${kb} KB)${lastErr ? " · " + lastErr : ""}`, !!lastErr);
+      setUploadStatus(`${t("uploadMultiOk").replace("{n}", String(uploadedCount))} (${meta})${lastErr ? " · " + lastErr : ""}`, !!lastErr);
     } else if (uploadedCount === 1) {
-      setUploadStatus(`${t("uploadOk")}${lastPath} (${kb} KB)`, false);
+      setUploadStatus(`${t("uploadOk")}${lastPath} (${meta})`, false);
     } else if (lastErr) {
       setUploadStatus(t("uploadErr") + lastErr, true);
     }

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -247,10 +249,72 @@ func (s *Server) handleFileTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	startAt := time.Now()
+	fname := strings.TrimSpace(req.Filename)
+	if fname == "" {
+		fname = filepath.Base(strings.ReplaceAll(req.Path, `\`, "/"))
+	}
+
+	// Fast path: Peer-to-Peer direct HTTP streaming from source station :9408 to target station.
+	// Zero Hub bandwidth, zero Base64 bloat, constant ~256 KB RAM, up to 2 GiB.
+	var fromDirectBase string
+	s.mu.RLock()
+	if st, ok := s.nodes[req.FromNode]; ok && st.Online {
+		fromDirectBase = strings.TrimRight(st.Hello.DirectURL, "/")
+	}
+	s.mu.RUnlock()
+
+	if fromDirectBase != "" && s.cfg.Token != "" {
+		exp := time.Now().Add(15 * time.Minute).Unix()
+		sig := proto.SignDirectFile(s.cfg.Token, req.Path, exp)
+		dq := url.Values{
+			"path": {req.Path},
+			"exp":  {strconv.FormatInt(exp, 10)},
+			"sig":  {sig},
+		}
+		pullURL := fromDirectBase + "/direct/file?" + dq.Encode()
+
+		pctx, pcancel := context.WithTimeout(r.Context(), 10*time.Minute)
+		rawPull, perr := s.callStation(pctx, req.ToNode, "fs.pull_file", proto.FilePullReq{
+			URL:      pullURL,
+			Filename: fname,
+			DestDir:  req.DestDir,
+			MaxBytes: 2 << 30,
+		})
+		pcancel()
+		if perr == nil {
+			var saved proto.FileSaveResp
+			_ = json.Unmarshal(rawPull, &saved)
+			elapsedMs := time.Since(startAt).Milliseconds()
+			mbps := 0.0
+			if elapsedMs > 0 {
+				mbps = (float64(saved.Size) / (1024 * 1024)) / (float64(elapsedMs) / 1000.0)
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":         true,
+				"mode":       "p2p",
+				"from_node":  req.FromNode,
+				"to_node":    req.ToNode,
+				"dest_path":  saved.Path,
+				"filename":   saved.Filename,
+				"size":       saved.Size,
+				"elapsed_ms": elapsedMs,
+				"mb_per_s":   float64(int(mbps*10+0.5)) / 10,
+			})
+			return
+		}
+		// If the source itself rejected the file (404/403/413), surface immediately instead of retrying via relay.
+		errStr := perr.Error()
+		if strings.Contains(errStr, "source HTTP 404") || strings.Contains(errStr, "source HTTP 403") || strings.Contains(errStr, "source HTTP 413") {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("read from %s failed: %v", req.FromNode, perr)})
+			return
+		}
+	}
+
+	// Fallback path: Hub-relayed chunked transfer (capped at 24 MiB)
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 
-	// Read source file in chunks (capped at 24 MiB)
 	const maxTransfer = 24 << 20
 	var buf bytes.Buffer
 	var totalSize int64
@@ -270,7 +334,7 @@ func (s *Server) handleFileTransfer(w http.ResponseWriter, r *http.Request) {
 			totalSize = chunk.Size
 			srcName = chunk.Name
 			if totalSize > maxTransfer {
-				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 24 MB cross-node transfer limit"})
+				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file exceeds 24 MB Hub relay fallback limit (P2P direct pull unreachable)"})
 				return
 			}
 		}
@@ -286,12 +350,8 @@ func (s *Server) handleFileTransfer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	fname := strings.TrimSpace(req.Filename)
-	if fname == "" {
+	if strings.TrimSpace(req.Filename) == "" && srcName != "" {
 		fname = srcName
-	}
-	if fname == "" {
-		fname = filepath.Base(strings.ReplaceAll(req.Path, `\`, "/"))
 	}
 
 	rawSave, err := s.callStation(ctx, req.ToNode, "fs.save_file", proto.FileSaveReq{
@@ -305,12 +365,15 @@ func (s *Server) handleFileTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	var saved proto.FileSaveResp
 	_ = json.Unmarshal(rawSave, &saved)
+	elapsedMs := time.Since(startAt).Milliseconds()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"from_node": req.FromNode,
-		"to_node":   req.ToNode,
-		"dest_path": saved.Path,
-		"filename":  saved.Filename,
-		"size":      saved.Size,
+		"ok":         true,
+		"mode":       "relay",
+		"from_node":  req.FromNode,
+		"to_node":    req.ToNode,
+		"dest_path":  saved.Path,
+		"filename":   saved.Filename,
+		"size":       saved.Size,
+		"elapsed_ms": elapsedMs,
 	})
 }

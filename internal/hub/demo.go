@@ -429,7 +429,7 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 		b, _ := json.Marshal(proto.AgentUploadResp{
 			Path:     fmt.Sprintf("/tmp/topos-demo-uploads/%s-%s", nodeName, fname),
 			Filename: fname,
-			Size:     len(rawBytes),
+			Size:     int64(len(rawBytes)),
 		})
 		return b, nil
 
@@ -530,7 +530,7 @@ func (s *Server) handleDemoRPC(nodeName, method string, payload any) (json.RawMe
 		b, _ := json.Marshal(proto.FileSaveResp{
 			Path:     "/workspace/.topos/inbox/" + req.Filename,
 			Filename: req.Filename,
-			Size:     len(data),
+			Size:     int64(len(data)),
 		})
 		return b, nil
 

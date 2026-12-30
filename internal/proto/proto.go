@@ -142,7 +142,7 @@ type AgentUploadReq struct {
 type AgentUploadResp struct {
 	Path     string `json:"path"`
 	Filename string `json:"filename"`
-	Size     int    `json:"size"`
+	Size     int64  `json:"size"`
 }
 
 type FileEntry struct {
@@ -394,7 +394,14 @@ type FileSaveReq struct {
 type FileSaveResp struct {
 	Path     string `json:"path"`
 	Filename string `json:"filename"`
-	Size     int    `json:"size"`
+	Size     int64  `json:"size"`
+}
+
+type FilePullReq struct {
+	URL      string `json:"url"`
+	Filename string `json:"filename"`
+	DestDir  string `json:"dest_dir,omitempty"`
+	MaxBytes int64  `json:"max_bytes,omitempty"`
 }
 
 type UIPrefs struct {

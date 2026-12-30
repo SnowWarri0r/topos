@@ -45,7 +45,7 @@ func TestSaveUploadedImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("saveUploadedImage failed: %v", err)
 	}
-	if resp.Size != len(payload) || !strings.HasSuffix(resp.Path, "error-shot.png") {
+	if resp.Size != int64(len(payload)) || !strings.HasSuffix(resp.Path, "error-shot.png") {
 		t.Fatalf("unexpected upload resp: %+v", resp)
 	}
 	got, err := os.ReadFile(resp.Path)

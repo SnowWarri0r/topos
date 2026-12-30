@@ -543,6 +543,11 @@ func (d *Daemon) handleRPC(ctx context.Context, req proto.WSMessage, send func(p
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			result, err = saveIncomingFile(p)
 		}
+	case "fs.pull_file":
+		var p proto.FilePullReq
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			result, err = pullIncomingFile(ctx, p)
+		}
 	case "memory.list_local":
 		var p struct {
 			Q string `json:"q"`
@@ -676,6 +681,6 @@ func saveUploadedImage(req proto.AgentUploadReq) (proto.AgentUploadResp, error) 
 	return proto.AgentUploadResp{
 		Path:     fullPath,
 		Filename: fname,
-		Size:     len(data),
+		Size:     int64(len(data)),
 	}, nil
 }

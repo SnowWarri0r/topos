@@ -817,6 +817,10 @@ func (s *Server) handleNodeSub(w http.ResponseWriter, r *http.Request) {
 		s.handleNodeDirectURL(w, r, parts[0])
 		return
 	}
+	if len(parts) == 2 && parts[1] == "direct-upload-url" {
+		s.handleNodeDirectUploadURL(w, r, parts[0])
+		return
+	}
 	if len(parts) == 2 && parts[1] == "ports" {
 		s.handleNodePorts(w, r, parts[0])
 		return
