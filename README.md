@@ -149,7 +149,7 @@ Expose 8 MCP tools (with `readOnlyHint` annotations for low-friction auto-approv
 - `topos_agent_read` — read clean plain-text terminal history from any pane across the mesh
 - `topos_ask_agent` — dispatch a message/task to an agent on another device (supports fuzzy workspace/agent-type targets and async `wait=false`)
 - `topos_talk_history` — inspect cross-machine task delivery, approval status, and replies
-- `topos_send_file` — transfer artifacts, screenshots, logs, or build outputs (up to 24 MB) directly to another online node's `~/.topos/inbox/` (honoring protected-node isolation)
+- `topos_send_file` — transfer artifacts, videos, logs, or build outputs (up to 2 GB via P2P direct streaming, 24 MB Hub relay fallback) directly to another online node's `~/.topos/inbox/` (honoring protected-node isolation)
 - `topos_memory_search` / `topos_memory_write` / `topos_memory_delete` — query (FTS5 + `project` filter), write (optimistic-locking `base_revision`), and clean up scoped memories while honoring Project ACLs
 
 Built-in safety valves:
