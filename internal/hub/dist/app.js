@@ -3300,47 +3300,49 @@ async function renderPreviewStage() {
 
     stage.innerHTML = `
       <div class="vp-wrap" id="vp-wrap">
-        <video class="vp-video" id="vp-video" playsinline webkit-playsinline preload="auto"></video>
-        <div class="vp-top-hud">
-          <div class="vp-badge"><span class="vp-dot ${best.direct ? "" : "relay"}" id="vp-dot"></span><span id="vp-hud-mode"></span></div>
-          <div class="vp-badge" id="vp-hud-meta"></div>
-        </div>
-        <div class="vp-center">
-          <button type="button" class="vp-big-play hidden" id="vp-big-play" aria-label="Play"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></button>
-          <div class="vp-spinner hidden" id="vp-spinner">${SVG_SPIN}<span>${isZh ? "缓冲中..." : "Buffering..."}</span></div>
-        </div>
-        <div class="vp-seek-flash left" id="vp-flash-l">-10s</div>
-        <div class="vp-seek-flash right" id="vp-flash-r">+10s</div>
-        <div class="vp-controls" id="vp-controls">
-          <div class="vp-scrub-hit" id="vp-scrub">
-            <div class="vp-scrub-tip hidden" id="vp-scrub-tip">00:00</div>
-            <div class="vp-scrub-track">
-              <div class="vp-scrub-buf" id="vp-buf" style="width:0%"></div>
-              <div class="vp-scrub-fill" id="vp-fill" style="width:0%"></div>
-              <div class="vp-scrub-thumb" id="vp-thumb" style="left:0%"></div>
-            </div>
+        <div class="vp-rot-box" id="vp-rot-box">
+          <video class="vp-video" id="vp-video" playsinline webkit-playsinline preload="auto"></video>
+          <div class="vp-top-hud">
+            <div class="vp-badge"><span class="vp-dot ${best.direct ? "" : "relay"}" id="vp-dot"></span><span id="vp-hud-mode"></span></div>
+            <div class="vp-badge" id="vp-hud-meta"></div>
           </div>
-          <div class="vp-bar">
-            <div class="vp-grp vp-grp-left">
-              <button type="button" class="vp-btn" id="vp-play-btn" title="Play / Pause"></button>
-              <button type="button" class="vp-btn" id="vp-back10" title="-10s">-10s</button>
-              <button type="button" class="vp-btn" id="vp-fwd10" title="+10s">+10s</button>
+          <div class="vp-center">
+            <button type="button" class="vp-big-play hidden" id="vp-big-play" aria-label="Play"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></button>
+            <div class="vp-spinner hidden" id="vp-spinner">${SVG_SPIN}<span>${isZh ? "缓冲中..." : "Buffering..."}</span></div>
+          </div>
+          <div class="vp-seek-flash left" id="vp-flash-l">-10s</div>
+          <div class="vp-seek-flash right" id="vp-flash-r">+10s</div>
+          <div class="vp-controls" id="vp-controls">
+            <div class="vp-scrub-hit" id="vp-scrub">
+              <div class="vp-scrub-tip hidden" id="vp-scrub-tip">00:00</div>
+              <div class="vp-scrub-track">
+                <div class="vp-scrub-buf" id="vp-buf" style="width:0%"></div>
+                <div class="vp-scrub-fill" id="vp-fill" style="width:0%"></div>
+                <div class="vp-scrub-thumb" id="vp-thumb" style="left:0%"></div>
+              </div>
             </div>
-            <span class="vp-time" id="vp-time">00:00 / 00:00</span>
-            <div class="vp-grp vp-grp-right">
-              <button type="button" class="vp-btn" id="vp-speed">1x</button>
-              ${canTranscode ? `
-                <div class="vp-qual-menu">
-                  <button type="button" class="vp-btn active" id="vp-qual-btn"></button>
-                  <div class="vp-qual-pop hidden" id="vp-qual-pop">
-                    <button type="button" class="vp-qual-opt" data-vq="540p"><span>${isZh ? "540p 省流" : "540p Smooth"}</span><small>~0.9 Mbps</small></button>
-                    <button type="button" class="vp-qual-opt" data-vq="720p"><span>${isZh ? "720p 高清" : "720p HD"}</span><small>~1.5 Mbps</small></button>
-                    <button type="button" class="vp-qual-opt" data-vq="orig"><span>${isZh ? "原画直出" : "Original"}</span><small>${esc(fmtBitrateMbps(origBitrate) || (origHeight ? origHeight + "p" : "Raw"))}</small></button>
-                  </div>
-                </div>` : ""}
-              <button type="button" class="vp-btn" id="vp-mute" title="Mute"></button>
-              <button type="button" class="vp-btn" id="vp-pip" title="Picture in Picture"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg></button>
-              <button type="button" class="vp-btn" id="vp-fs" title="Fullscreen"><svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+            <div class="vp-bar">
+              <div class="vp-grp vp-grp-left">
+                <button type="button" class="vp-btn" id="vp-play-btn" title="Play / Pause"></button>
+                <button type="button" class="vp-btn" id="vp-back10" title="-10s">-10s</button>
+                <button type="button" class="vp-btn" id="vp-fwd10" title="+10s">+10s</button>
+              </div>
+              <span class="vp-time" id="vp-time">00:00 / 00:00</span>
+              <div class="vp-grp vp-grp-right">
+                <button type="button" class="vp-btn" id="vp-speed">1x</button>
+                ${canTranscode ? `
+                  <div class="vp-qual-menu">
+                    <button type="button" class="vp-btn active" id="vp-qual-btn"></button>
+                    <div class="vp-qual-pop hidden" id="vp-qual-pop">
+                      <button type="button" class="vp-qual-opt" data-vq="540p"><span>${isZh ? "540p 省流" : "540p Smooth"}</span><small>~0.9 Mbps</small></button>
+                      <button type="button" class="vp-qual-opt" data-vq="720p"><span>${isZh ? "720p 高清" : "720p HD"}</span><small>~1.5 Mbps</small></button>
+                      <button type="button" class="vp-qual-opt" data-vq="orig"><span>${isZh ? "原画直出" : "Original"}</span><small>${esc(fmtBitrateMbps(origBitrate) || (origHeight ? origHeight + "p" : "Raw"))}</small></button>
+                    </div>
+                  </div>` : ""}
+                <button type="button" class="vp-btn" id="vp-mute" title="Mute"></button>
+                <button type="button" class="vp-btn" id="vp-pip" title="Picture in Picture"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg></button>
+                <button type="button" class="vp-btn" id="vp-fs" title="Fullscreen"><svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+              </div>
             </div>
           </div>
         </div>
@@ -3516,17 +3518,19 @@ async function renderPreviewStage() {
     controls.addEventListener("touchmove", (e) => e.stopPropagation(), { passive: true });
     controls.addEventListener("pointerdown", (e) => { e.stopPropagation(); bumpActivity(); });
 
-    const posToSec = (clientX) => {
+    const posToSec = (clientX, clientY) => {
       const rect = scrub.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const ratio = wrap.classList.contains("vp-rot-land")
+        ? Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)))
+        : Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
       const dur = getDuration();
       return { ratio, sec: dur * ratio };
     };
-    const startDrag = (clientX) => {
+    const startDrag = (clientX, clientY) => {
       if (getDuration() <= 0) return;
       dragging = true;
       scrub.classList.add("dragging");
-      const { ratio, sec } = posToSec(clientX);
+      const { ratio, sec } = posToSec(clientX, clientY);
       dragSec = sec;
       if (scrubTip) {
         scrubTip.textContent = fmtMediaTime(sec);
@@ -3536,9 +3540,9 @@ async function renderPreviewStage() {
       syncTimeline();
       bumpActivity();
     };
-    const moveDrag = (clientX) => {
+    const moveDrag = (clientX, clientY) => {
       if (!dragging) return;
-      const { ratio, sec } = posToSec(clientX);
+      const { ratio, sec } = posToSec(clientX, clientY);
       dragSec = sec;
       if (scrubTip) {
         scrubTip.textContent = fmtMediaTime(sec);
@@ -3557,9 +3561,9 @@ async function renderPreviewStage() {
     scrub.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
       try { scrub.setPointerCapture(e.pointerId); } catch {}
-      startDrag(e.clientX);
+      startDrag(e.clientX, e.clientY);
     });
-    scrub.addEventListener("pointermove", (e) => { if (dragging) moveDrag(e.clientX); });
+    scrub.addEventListener("pointermove", (e) => { if (dragging) moveDrag(e.clientX, e.clientY); });
     scrub.addEventListener("pointerup", () => endDrag());
     scrub.addEventListener("pointercancel", () => endDrag());
 
@@ -3584,16 +3588,81 @@ async function renderPreviewStage() {
         } catch {}
       };
     }
-    fsBtn.onclick = () => {
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
-      } else if (wrap.requestFullscreen) {
-        wrap.requestFullscreen().catch(() => {
-          if (typeof vid.webkitEnterFullscreen === "function") vid.webkitEnterFullscreen();
-        });
-      } else if (typeof vid.webkitEnterFullscreen === "function") {
-        vid.webkitEnterFullscreen();
+    const ICO_FS_ENTER = `<svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+    const ICO_FS_EXIT = `<svg viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+
+    const isVideoLandscape = () => {
+      if (vid.videoWidth > 0 && vid.videoHeight > 0) return vid.videoWidth >= vid.videoHeight;
+      if (probe?.width > 0 && probe?.height > 0) return Number(probe.width) >= Number(probe.height);
+      return true;
+    };
+    const isFSActive = () => !!(document.fullscreenElement || document.webkitFullscreenElement || wrap.classList.contains("vp-pseudo-fs"));
+    const syncFSIcon = () => { if (fsBtn) fsBtn.innerHTML = isFSActive() ? ICO_FS_EXIT : ICO_FS_ENTER; };
+    const exitLandscapeFS = () => {
+      wrap.classList.remove("vp-rot-land", "vp-pseudo-fs");
+      try { screen.orientation?.unlock?.(); } catch {}
+      syncFSIcon();
+    };
+    const onFSChange = () => {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        exitLandscapeFS();
+      } else {
+        syncFSIcon();
       }
+    };
+    const onRotResize = () => {
+      // If device physically rotates into real landscape while CSS fallback rotation is active, drop CSS rotation
+      if (wrap.classList.contains("vp-rot-land") && window.innerWidth > window.innerHeight) {
+        wrap.classList.remove("vp-rot-land");
+      }
+    };
+    document.addEventListener("fullscreenchange", onFSChange);
+    document.addEventListener("webkitfullscreenchange", onFSChange);
+    window.addEventListener("resize", onRotResize);
+
+    fsBtn.onclick = async () => {
+      if (isFSActive()) {
+        exitLandscapeFS();
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+          try { document.webkitExitFullscreen(); } catch {}
+        }
+        bumpActivity();
+        return;
+      }
+
+      const wantLand = isVideoLandscape();
+      const isPortraitNow = window.innerHeight > window.innerWidth;
+      let nativeFS = false;
+      try {
+        if (wrap.requestFullscreen) {
+          await wrap.requestFullscreen();
+          nativeFS = true;
+        } else if (wrap.webkitRequestFullscreen) {
+          wrap.webkitRequestFullscreen();
+          nativeFS = true;
+        }
+      } catch {}
+
+      if (!nativeFS) {
+        wrap.classList.add("vp-pseudo-fs");
+      }
+
+      if (wantLand && isPortraitNow) {
+        let locked = false;
+        if (nativeFS && screen.orientation && typeof screen.orientation.lock === "function") {
+          try {
+            await screen.orientation.lock("landscape");
+            locked = true;
+          } catch {}
+        }
+        // Fallback: if OS/browser refused orientation lock (e.g. HTTP or rotation lock), rotate 90deg via CSS
+        if (!locked && window.innerHeight > window.innerWidth) {
+          wrap.classList.add("vp-rot-land");
+        }
+      }
+      syncFSIcon();
       bumpActivity();
     };
 
@@ -3627,7 +3696,9 @@ async function renderPreviewStage() {
       }
       const now = Date.now();
       const rect = vid.getBoundingClientRect();
-      const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+      const relX = wrap.classList.contains("vp-rot-land")
+        ? (e.clientY - rect.top) / Math.max(1, rect.height)
+        : (e.clientX - rect.left) / Math.max(1, rect.width);
       if (now - lastTapAt < 280) {
         clearTimeout(tapTimer);
         lastTapAt = 0;
@@ -3700,6 +3771,10 @@ async function renderPreviewStage() {
       closed = true;
       clearTimeout(idleTimer);
       clearTimeout(tapTimer);
+      document.removeEventListener("fullscreenchange", onFSChange);
+      document.removeEventListener("webkitfullscreenchange", onFSChange);
+      window.removeEventListener("resize", onRotResize);
+      exitLandscapeFS();
       window.removeEventListener("keydown", onKey);
     };
 
@@ -4162,7 +4237,7 @@ if (pvStageEl) {
   }, { passive: true });
   pvStageEl.addEventListener("touchmove", (e) => {
     if (pvStartY === null || e.touches.length !== 1) return;
-    if (pvStageEl.querySelector(".pv-img.zoomed") || pvStageEl.querySelector(".pv-doc-wrap")) return;
+    if (document.fullscreenElement || pvStageEl.querySelector(".pv-img.zoomed, .pv-doc-wrap, .vp-pseudo-fs, .vp-rot-land")) return;
     const dx = e.touches[0].clientX - (previewState.touchStartX ?? 0);
     const dy = e.touches[0].clientY - pvStartY;
     pvLastY = e.touches[0].clientY;
