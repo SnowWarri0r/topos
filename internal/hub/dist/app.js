@@ -1931,6 +1931,8 @@ async function startPTY(node, pane, isRetry = false) {
     customGlyphs: true,
     cursorBlink: true,
     scrollback: 2000,
+    smoothScrollDuration: 90,
+    fastScrollSensitivity: 4,
     linkHandler: {
       allowNonHttpProtocols: true,
       activate(_ev, uri) {
@@ -2080,53 +2082,162 @@ async function startPTY(node, pane, isRetry = false) {
     });
     state.resizeObserver.observe(host);
 
-    // Smooth wheel & mobile touch-swipe scrolling for alternate-screen TUI apps (e.g. herdr agent attach)
+    // Silky rAF-coalesced wheel & iOS-momentum touch scrolling for both normal & alternate-screen TUIs
     let wheelAcc = 0;
+    let pendingAltDir = 0;
+    let pendingAltTicks = 0;
+    let altFlushTimer = null;
+    let lastAltFlushAt = 0;
+
+    const flushAltWheel = () => {
+      altFlushTimer = null;
+      if (!pendingAltTicks || !pendingAltDir || !state.xterm) return;
+      const dir = pendingAltDir;
+      const ticks = Math.min(10, pendingAltTicks);
+      pendingAltTicks = 0;
+      lastAltFlushAt = performance.now();
+      const midC = Math.max(2, Math.floor((state.xterm.cols || 80) / 2));
+      const midR = Math.max(2, Math.floor((state.xterm.rows || 24) / 2));
+      sendPTYWheel(dir, ticks, midC, midR);
+    };
+
+    const queueAltWheel = (dir, ticks) => {
+      if (!ticks || !dir) return;
+      if (pendingAltDir && pendingAltDir !== dir) {
+        pendingAltTicks = 0;
+      }
+      pendingAltDir = dir;
+      pendingAltTicks = Math.min(16, pendingAltTicks + ticks);
+      const elapsed = performance.now() - lastAltFlushAt;
+      if (elapsed >= 28 && !altFlushTimer) {
+        flushAltWheel();
+      } else if (!altFlushTimer) {
+        altFlushTimer = setTimeout(flushAltWheel, Math.max(8, 28 - elapsed));
+      }
+    };
+
+    const isAltBuffer = () => state.xterm?.buffer?.active?.type === "alternate";
+    const scrollNormalPx = (deltaPx) => {
+      const vp = host.querySelector(".xterm-viewport");
+      if (!vp) return false;
+      const prev = vp.scrollTop;
+      vp.scrollTop = prev + deltaPx;
+      return Math.abs(vp.scrollTop - prev) > 0.2;
+    };
+
     const onWheel = (e) => {
-      if (!state.xterm || state.xterm.buffer?.active?.type !== "alternate") return;
+      if (!state.xterm || !isAltBuffer()) return; // normal buffer uses native 120Hz trackpad inertia
       e.preventDefault();
       e.stopPropagation();
       const px = e.deltaMode === 1 ? e.deltaY * 24 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
+      if (wheelAcc !== 0 && Math.sign(px) !== Math.sign(wheelAcc)) wheelAcc = 0;
       wheelAcc += px;
-      const step = 28;
+      const step = 18;
       if (Math.abs(wheelAcc) >= step) {
-        const ticks = Math.min(6, Math.trunc(Math.abs(wheelAcc) / step));
+        const ticks = Math.min(8, Math.trunc(Math.abs(wheelAcc) / step));
         const dir = wheelAcc < 0 ? -1 : 1;
         wheelAcc -= Math.sign(wheelAcc) * ticks * step;
-        const midC = Math.max(2, Math.floor((state.xterm.cols || 80) / 2));
-        const midR = Math.max(2, Math.floor((state.xterm.rows || 24) / 2));
-        sendPTYWheel(dir, ticks, midC, midR);
+        queueAltWheel(dir, ticks);
       }
     };
 
     let touchY = null;
+    let touchX = null;
+    let touchAxis = ""; // "v" | "h" | ""
     let touchAcc = 0;
+    let touchSamples = []; // { y, t }
+    let momentumRaf = 0;
+    const cancelMomentum = () => {
+      if (momentumRaf) { cancelAnimationFrame(momentumRaf); momentumRaf = 0; }
+    };
+
     const onTouchStart = (e) => {
+      cancelMomentum();
       if (e.touches.length === 1) {
         touchY = e.touches[0].clientY;
+        touchX = e.touches[0].clientX;
+        touchAxis = "";
         touchAcc = 0;
+        touchSamples = [{ y: touchY, t: performance.now() }];
       } else {
         touchY = null;
+        touchSamples = [];
       }
     };
-    const onTouchMove = (e) => {
-      if (touchY === null || e.touches.length !== 1) return;
-      e.preventDefault();
-      const y = e.touches[0].clientY;
-      const dy = y - touchY; // finger down (dy > 0) = natural scroll UP into history
-      touchY = y;
+
+    const applyTouchDelta = (dy) => {
+      if (!state.xterm) return false;
+      if (!isAltBuffer()) {
+        // Finger down (dy > 0) = scroll up into history (scrollTop decreases)
+        return scrollNormalPx(-dy);
+      }
+      if (touchAcc !== 0 && Math.sign(dy) !== Math.sign(touchAcc)) touchAcc = 0;
       touchAcc += dy;
-      const step = 22;
+      const step = 16;
       if (Math.abs(touchAcc) >= step) {
-        const ticks = Math.min(5, Math.trunc(Math.abs(touchAcc) / step));
+        const ticks = Math.min(6, Math.trunc(Math.abs(touchAcc) / step));
         const dir = touchAcc > 0 ? -1 : 1;
         touchAcc -= Math.sign(touchAcc) * ticks * step;
-        const midC = Math.max(2, Math.floor((state.xterm?.cols || 80) / 2));
-        const midR = Math.max(2, Math.floor((state.xterm?.rows || 24) / 2));
-        sendPTYWheel(dir, ticks, midC, midR);
+        queueAltWheel(dir, ticks);
+      }
+      return true;
+    };
+
+    const onTouchMove = (e) => {
+      if (touchY === null || e.touches.length !== 1) return;
+      const y = e.touches[0].clientY;
+      const x = e.touches[0].clientX;
+      if (!touchAxis) {
+        const adx = Math.abs(x - (touchX ?? x));
+        const ady = Math.abs(y - touchY);
+        if (adx > 8 || ady > 8) touchAxis = ady >= adx * 0.7 ? "v" : "h";
+      }
+      if (touchAxis === "h") return;
+      e.preventDefault();
+      const dy = y - touchY;
+      touchY = y;
+      const now = performance.now();
+      touchSamples.push({ y, t: now });
+      while (touchSamples.length > 2 && now - touchSamples[0].t > 95) touchSamples.shift();
+      applyTouchDelta(dy);
+    };
+
+    const onTouchEnd = () => {
+      const now = performance.now();
+      while (touchSamples.length > 2 && now - touchSamples[0].t > 95) touchSamples.shift();
+      let vel = 0; // px / ms
+      if (touchAxis !== "h" && touchSamples.length >= 2) {
+        const first = touchSamples[0];
+        const last = touchSamples[touchSamples.length - 1];
+        const dt = last.t - first.t;
+        if (dt >= 8 && now - last.t < 75) {
+          vel = Math.max(-4.5, Math.min(4.5, (last.y - first.y) / dt));
+        }
+      }
+      touchY = null;
+      touchX = null;
+      touchAxis = "";
+      touchSamples = [];
+      if (Math.abs(vel) > 0.25) {
+        let prevT = performance.now();
+        const stepMomentum = (ts) => {
+          const dt = Math.max(4, Math.min(34, ts - prevT));
+          prevT = ts;
+          const moved = applyTouchDelta(vel * dt);
+          const friction = isAltBuffer() ? 0.925 : 0.945;
+          vel *= Math.pow(friction, dt / 16.67);
+          if (moved && Math.abs(vel) > 0.06 && state.xterm) {
+            momentumRaf = requestAnimationFrame(stepMomentum);
+          } else {
+            momentumRaf = 0;
+            touchAcc = 0;
+          }
+        };
+        momentumRaf = requestAnimationFrame(stepMomentum);
+      } else {
+        touchAcc = 0;
       }
     };
-    const onTouchEnd = () => { touchY = null; touchAcc = 0; };
 
     host.addEventListener("wheel", onWheel, { capture: true, passive: false });
     host.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -2134,6 +2245,9 @@ async function startPTY(node, pane, isRetry = false) {
     host.addEventListener("touchend", onTouchEnd, { passive: true });
     host.addEventListener("touchcancel", onTouchEnd, { passive: true });
     state.termCleanup = () => {
+      cancelMomentum();
+      clearTimeout(altFlushTimer);
+      altFlushTimer = null;
       host.removeEventListener("wheel", onWheel, { capture: true });
       host.removeEventListener("touchstart", onTouchStart);
       host.removeEventListener("touchmove", onTouchMove);

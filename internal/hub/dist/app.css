@@ -490,6 +490,11 @@ input:focus, textarea:focus, select:focus {
   min-height: 0;
   touch-action: none;
 }
+.xterm-box .xterm-viewport {
+  will-change: scroll-position;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
 .snap-wrap {
   flex: 1;
   min-height: 0;
