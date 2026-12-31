@@ -1171,6 +1171,16 @@ input:focus, textarea:focus, select:focus {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.vp-badge.clickable {
+  pointer-events: auto;
+  cursor: pointer;
+  border-color: rgba(96, 165, 250, 0.5);
+  background: rgba(20, 30, 52, 0.86);
+  color: #bfdbfe;
+  transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.vp-badge.clickable:hover { background: rgba(37, 56, 94, 0.92); border-color: rgba(147, 197, 253, 0.7); }
+.vp-badge.clickable:active { transform: scale(0.95); }
 .vp-dot {
   width: 7px;
   height: 7px;

@@ -3004,34 +3004,47 @@ function fmtRelTime(unixSec) {
 }
 
 const directReachCache = new Map(); // node -> { url, ok, at }
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) directReachCache.clear();
+});
+window.addEventListener("online", () => {
+  directReachCache.clear();
+});
 
-async function checkDirectReachable(node, baseDirectURL) {
+async function checkDirectReachable(node, baseDirectURL, { force = false } = {}) {
   if (!baseDirectURL || location.protocol !== "http:") return false;
-  const cached = directReachCache.get(node);
-  const ttl = cached && cached.ok ? 60000 : 5000;
-  if (cached && cached.url === baseDirectURL && Date.now() - cached.at < ttl) {
-    return cached.ok;
+  if (!force) {
+    const cached = directReachCache.get(node);
+    const ttl = cached && cached.ok ? 60000 : 4000;
+    if (cached && cached.url === baseDirectURL && Date.now() - cached.at < ttl) {
+      return cached.ok;
+    }
   }
+  const pingURL = `${baseDirectURL.replace(/\/+$/, "")}/direct/ping`;
   let ok = false;
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3000);
-    const resp = await fetch(`${baseDirectURL.replace(/\/+$/, "")}/direct/ping`, {
-      method: "GET",
-      mode: "cors",
-      cache: "no-store",
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    ok = resp.ok;
-  } catch {
-    ok = false;
+  // Two quick attempts so freshly toggled mobile EasyTier route convergence doesn't prematurely drop to relay
+  for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 550));
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2200);
+      const resp = await fetch(pingURL, {
+        method: "GET",
+        mode: "cors",
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      ok = resp.ok;
+    } catch {
+      ok = false;
+    }
   }
   directReachCache.set(node, { url: baseDirectURL, ok, at: Date.now() });
   return ok;
 }
 
-async function resolveBestMediaURLs(node, filePath) {
+async function resolveBestMediaURLs(node, filePath, { force = false } = {}) {
   const fallbackUrl = nodeFileURL(node, filePath, false);
   const fallbackDl = nodeFileURL(node, filePath, true);
   if (location.protocol !== "http:") {
@@ -3043,7 +3056,7 @@ async function resolveBestMediaURLs(node, filePath) {
     if (res && res.direct_url) {
       let baseDirect = "";
       try { baseDirect = new URL(res.direct_url).origin; } catch {}
-      const reachable = baseDirect ? await checkDirectReachable(node, baseDirect) : false;
+      const reachable = baseDirect ? await checkDirectReachable(node, baseDirect, { force }) : false;
       if (reachable) {
         return {
           url: res.direct_url,
@@ -3247,7 +3260,7 @@ async function renderPreviewStage() {
 
   if (entry.kind === "video") {
     stage.innerHTML = `<div class="muted">${t("artLoading")}</div>`;
-    const best = await resolveBestMediaURLs(previewState.node, entry.path);
+    let best = await resolveBestMediaURLs(previewState.node, entry.path);
     if (previewState.entries[previewState.idx] !== entry) return;
 
     let probe = null;
@@ -3271,21 +3284,20 @@ async function renderPreviewStage() {
 
     if (dlBtn && best.direct) dlBtn.href = best.dlUrl;
 
-    const canTranscode = !!(best.direct && best.streamUrl && (probe ? probe.has_ffmpeg !== false : true));
-    const origBitrate = Number(probe?.bitrate || 0);
-    const origHeight = Number(probe?.height || 0);
+    let canTranscode = !!(best.direct && best.streamUrl && (probe ? probe.has_ffmpeg !== false : true));
+    let origBitrate = Number(probe?.bitrate || 0);
+    let origHeight = Number(probe?.height || 0);
     let totalDur = Number(probe?.duration || 0);
 
     // Pick smart initial quality: high-bitrate (>3.5 Mbps) or large (>30 MB) defaults to GPU 720p (~1.4 Mbps)
-    const savedPref = localStorage.getItem("topos_video_quality") || "";
-    let quality = "orig";
-    if (canTranscode) {
-      if (savedPref === "540p" || savedPref === "720p" || savedPref === "orig") {
-        quality = savedPref;
-      } else if (origBitrate > 3_500_000 || entry.size > 30 * 1024 * 1024) {
-        quality = "720p";
-      }
-    }
+    const pickInitialQuality = () => {
+      const savedPref = localStorage.getItem("topos_video_quality") || "";
+      if (!canTranscode) return "orig";
+      if (savedPref === "540p" || savedPref === "720p" || savedPref === "orig") return savedPref;
+      if (origBitrate > 3_500_000 || entry.size > 30 * 1024 * 1024) return "720p";
+      return "orig";
+    };
+    let quality = pickInitialQuality();
 
     const isZh = state.lang === "zh";
     const qualityLabel = (q) => {
@@ -3303,7 +3315,7 @@ async function renderPreviewStage() {
         <div class="vp-rot-box" id="vp-rot-box">
           <video class="vp-video" id="vp-video" playsinline webkit-playsinline preload="auto"></video>
           <div class="vp-top-hud">
-            <div class="vp-badge"><span class="vp-dot ${best.direct ? "" : "relay"}" id="vp-dot"></span><span id="vp-hud-mode"></span></div>
+            <div class="vp-badge" id="vp-mode-badge"><span class="vp-dot ${best.direct ? "" : "relay"}" id="vp-dot"></span><span id="vp-hud-mode"></span></div>
             <div class="vp-badge" id="vp-hud-meta"></div>
           </div>
           <div class="vp-center">
@@ -3330,15 +3342,14 @@ async function renderPreviewStage() {
               <span class="vp-time" id="vp-time">00:00 / 00:00</span>
               <div class="vp-grp vp-grp-right">
                 <button type="button" class="vp-btn" id="vp-speed">1x</button>
-                ${canTranscode ? `
-                  <div class="vp-qual-menu">
-                    <button type="button" class="vp-btn active" id="vp-qual-btn"></button>
-                    <div class="vp-qual-pop hidden" id="vp-qual-pop">
-                      <button type="button" class="vp-qual-opt" data-vq="540p"><span>${isZh ? "540p 省流" : "540p Smooth"}</span><small>~0.9 Mbps</small></button>
-                      <button type="button" class="vp-qual-opt" data-vq="720p"><span>${isZh ? "720p 高清" : "720p HD"}</span><small>~1.5 Mbps</small></button>
-                      <button type="button" class="vp-qual-opt" data-vq="orig"><span>${isZh ? "原画直出" : "Original"}</span><small>${esc(fmtBitrateMbps(origBitrate) || (origHeight ? origHeight + "p" : "Raw"))}</small></button>
-                    </div>
-                  </div>` : ""}
+                <div class="vp-qual-menu ${canTranscode ? "" : "hidden"}" id="vp-qual-menu">
+                  <button type="button" class="vp-btn active" id="vp-qual-btn"></button>
+                  <div class="vp-qual-pop hidden" id="vp-qual-pop">
+                    <button type="button" class="vp-qual-opt" data-vq="540p"><span>${isZh ? "540p 省流" : "540p Smooth"}</span><small>~0.9 Mbps</small></button>
+                    <button type="button" class="vp-qual-opt" data-vq="720p"><span>${isZh ? "720p 高清" : "720p HD"}</span><small>~1.5 Mbps</small></button>
+                    <button type="button" class="vp-qual-opt" data-vq="orig"><span>${isZh ? "原画直出" : "Original"}</span><small id="vp-orig-spec">${esc(fmtBitrateMbps(origBitrate) || (origHeight ? origHeight + "p" : "Raw"))}</small></button>
+                  </div>
+                </div>
                 <button type="button" class="vp-btn" id="vp-mute" title="Mute"></button>
                 <button type="button" class="vp-btn" id="vp-pip" title="Picture in Picture"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg></button>
                 <button type="button" class="vp-btn" id="vp-fs" title="Fullscreen"><svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
@@ -3364,8 +3375,10 @@ async function renderPreviewStage() {
     const muteBtn = $("#vp-mute");
     const pipBtn = $("#vp-pip");
     const fsBtn = $("#vp-fs");
+    const qualMenu = $("#vp-qual-menu");
     const qualBtn = $("#vp-qual-btn");
     const qualPop = $("#vp-qual-pop");
+    const modeBadge = $("#vp-mode-badge");
     const hudMode = $("#vp-hud-mode");
     const hudMeta = $("#vp-hud-meta");
     const dotEl = $("#vp-dot");
@@ -3393,16 +3406,22 @@ async function renderPreviewStage() {
       return 0;
     };
 
+    let retryingP2P = false;
     const syncHUD = () => {
       const modeTag = relayMode
         ? (isZh ? "流式中转" : "Stream Relay")
         : `P2P · ${qualityLabel(quality)}`;
       const hudTag = relayMode
-        ? (isZh ? "流式中转" : "Relay")
+        ? (isZh ? "流式中转 · 点此切 P2P" : "Relay · Retry P2P")
         : `P2P · ${qualityShort(quality)}`;
       $("#pv-sub").textContent = fmtSub(modeTag);
-      if (hudMode) hudMode.textContent = hudTag;
+      if (hudMode && !retryingP2P) hudMode.textContent = hudTag;
+      if (modeBadge) {
+        modeBadge.classList.toggle("clickable", relayMode && location.protocol === "http:");
+        modeBadge.title = relayMode ? (isZh ? "点击重新探测并热切换为 P2P 直连" : "Tap to retry P2P direct streaming") : "";
+      }
       if (dotEl) dotEl.classList.toggle("relay", relayMode);
+      if (qualMenu) qualMenu.classList.toggle("hidden", relayMode || !canTranscode);
       if (hudMeta) {
         const metaParts = [];
         if (origHeight) metaParts.push(`${origHeight}p`);
@@ -3418,6 +3437,55 @@ async function renderPreviewStage() {
         });
       }
     };
+
+    if (modeBadge) {
+      modeBadge.onclick = async (e) => {
+        if (!relayMode || retryingP2P || location.protocol !== "http:") return;
+        e.stopPropagation();
+        retryingP2P = true;
+        if (hudMode) hudMode.textContent = isZh ? "正在探测 P2P..." : "Probing P2P...";
+        bumpActivity();
+        try {
+          directReachCache.delete(previewState.node);
+          const fresh = await resolveBestMediaURLs(previewState.node, entry.path, { force: true });
+          if (closed || previewState.entries[previewState.idx] !== entry) return;
+          if (fresh.direct) {
+            best = fresh;
+            if (!probe && best.probeUrl) {
+              try {
+                const pr = await fetch(best.probeUrl, { mode: "cors", cache: "no-store" });
+                if (pr.ok) probe = await pr.json();
+              } catch {}
+            }
+            if (closed || previewState.entries[previewState.idx] !== entry) return;
+            if (probe) {
+              if (probe.size > 0) entry.size = probe.size;
+              origBitrate = Number(probe.bitrate || origBitrate);
+              origHeight = Number(probe.height || origHeight);
+              if (Number(probe.duration || 0) > 0) totalDur = Number(probe.duration);
+              const origSpec = $("#vp-orig-spec");
+              if (origSpec) origSpec.textContent = fmtBitrateMbps(origBitrate) || (origHeight ? origHeight + "p" : "Raw");
+            }
+            canTranscode = !!(best.direct && best.streamUrl && (probe ? probe.has_ffmpeg !== false : true));
+            relayMode = false;
+            if (dlBtn) dlBtn.href = best.dlUrl;
+            const resumeSec = getCurTime();
+            const targetQ = pickInitialQuality();
+            retryingP2P = false;
+            loadSource(targetQ, resumeSec);
+            return;
+          }
+          if (hudMode) hudMode.textContent = isZh ? "P2P 暂不可达" : "P2P unreachable";
+          setTimeout(() => {
+            retryingP2P = false;
+            if (!closed) syncHUD();
+          }, 1600);
+        } catch {
+          retryingP2P = false;
+          if (!closed) syncHUD();
+        }
+      };
+    }
 
     const syncTimeline = () => {
       const dur = getDuration();
@@ -3786,7 +3854,7 @@ async function renderPreviewStage() {
 
   if (entry.kind === "audio") {
     stage.innerHTML = `<div class="muted">${t("artLoading")}</div>`;
-    const best = await resolveBestMediaURLs(previewState.node, entry.path);
+    let best = await resolveBestMediaURLs(previewState.node, entry.path);
     if (previewState.entries[previewState.idx] !== entry) return;
 
     let probe = null;
@@ -3821,12 +3889,13 @@ async function renderPreviewStage() {
     if (entry.size > 0) specParts.push(fmtBytes(entry.size));
 
     const modeTag = relayMode ? (isZh ? "流式中转" : "Relay") : "P2P";
+    const badgeTag = relayMode ? (isZh ? "流式中转 · 点此切 P2P" : "Relay · Retry P2P") : "P2P";
     $("#pv-sub").textContent = fmtSub(modeTag);
 
     stage.innerHTML = `
       <div class="pv-audio-card" id="ap-card">
         <div class="ap-head">
-          <span class="vp-badge"><span class="vp-dot ${relayMode ? "relay" : ""}" id="ap-dot"></span><span id="ap-mode">${esc(modeTag)}</span></span>
+          <span class="vp-badge ${relayMode && location.protocol === "http:" ? "clickable" : ""}" id="ap-mode-badge"><span class="vp-dot ${relayMode ? "relay" : ""}" id="ap-dot"></span><span id="ap-mode">${esc(badgeTag)}</span></span>
           <span class="vp-badge">${esc(specParts.slice(0, 3).join(" · "))}</span>
         </div>
         <div class="ap-viz-box">
@@ -4053,14 +4122,55 @@ async function renderPreviewStage() {
       if (Number.isFinite(aud.duration) && aud.duration > 0) totalDur = aud.duration;
       syncTime();
     });
+    const apModeBadge = $("#ap-mode-badge");
+    let apRetrying = false;
+    const syncAudioBadge = () => {
+      if ($("#ap-dot")) $("#ap-dot").classList.toggle("relay", relayMode);
+      if ($("#ap-mode") && !apRetrying) {
+        $("#ap-mode").textContent = relayMode ? (isZh ? "流式中转 · 点此切 P2P" : "Relay · Retry P2P") : "P2P";
+      }
+      if (apModeBadge) apModeBadge.classList.toggle("clickable", relayMode && location.protocol === "http:");
+      $("#pv-sub").textContent = fmtSub(relayMode ? (isZh ? "流式中转" : "Relay") : "P2P");
+    };
+    if (apModeBadge) {
+      apModeBadge.onclick = async () => {
+        if (!relayMode || apRetrying || location.protocol !== "http:") return;
+        apRetrying = true;
+        if ($("#ap-mode")) $("#ap-mode").textContent = isZh ? "正在探测 P2P..." : "Probing P2P...";
+        try {
+          directReachCache.delete(previewState.node);
+          const fresh = await resolveBestMediaURLs(previewState.node, entry.path, { force: true });
+          if (closed || previewState.entries[previewState.idx] !== entry) return;
+          if (fresh.direct) {
+            best = fresh;
+            relayMode = false;
+            const resumeSec = aud.currentTime || 0;
+            const wasPlaying = !aud.paused;
+            if (dlBtn) dlBtn.href = best.dlUrl;
+            apRetrying = false;
+            syncAudioBadge();
+            aud.src = best.url;
+            aud.addEventListener("loadedmetadata", () => {
+              if (resumeSec > 0.2) { try { aud.currentTime = resumeSec; } catch {} }
+              if (wasPlaying) aud.play().catch(() => {});
+            }, { once: true });
+            return;
+          }
+          if ($("#ap-mode")) $("#ap-mode").textContent = isZh ? "P2P 暂不可达" : "P2P unreachable";
+          setTimeout(() => { apRetrying = false; if (!closed) syncAudioBadge(); }, 1600);
+        } catch {
+          apRetrying = false;
+          if (!closed) syncAudioBadge();
+        }
+      };
+    }
+
     aud.addEventListener("error", () => {
       if (closed || (aud.error && aud.error.code === 1)) return;
       if (!relayMode) {
         relayMode = true;
         directReachCache.delete(previewState.node);
-        $("#ap-dot")?.classList.add("relay");
-        if ($("#ap-mode")) $("#ap-mode").textContent = isZh ? "流式中转" : "Relay";
-        $("#pv-sub").textContent = fmtSub(isZh ? "流式中转" : "Relay");
+        syncAudioBadge();
         if (dlBtn) dlBtn.href = best.fallbackDl;
         aud.src = best.fallbackUrl;
         aud.play().catch(() => {});
