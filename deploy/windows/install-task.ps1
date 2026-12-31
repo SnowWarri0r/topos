@@ -20,21 +20,36 @@ set TOPOS_TOKEN=$Token
 "@ | Set-Content -Path $wrapperPath -Encoding ASCII
 
 $action   = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$wrapperPath`""
-$trigger  = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$isAdmin  = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $settings = New-ScheduledTaskSettingsSet `
   -AllowStartIfOnBatteries `
   -DontStopIfGoingOnBatteries `
   -RestartCount 999 `
   -RestartInterval (New-TimeSpan -Minutes 1) `
-  -ExecutionTimeLimit ([TimeSpan]::Zero)
+  -ExecutionTimeLimit ([TimeSpan]::Zero) `
+  -MultipleInstances IgnoreNew
 
-Register-ScheduledTask `
-  -TaskName $TaskName `
-  -Action $action `
-  -Trigger $trigger `
-  -Settings $settings `
-  -Description "Topos Station Daemon (toposd)" `
-  -Force | Out-Null
+if ($isAdmin) {
+  $triggers  = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME))
+  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Highest
+  Register-ScheduledTask `
+    -TaskName $TaskName `
+    -Action $action `
+    -Trigger $triggers `
+    -Principal $principal `
+    -Settings $settings `
+    -Description "Topos Station Daemon (toposd)" `
+    -Force | Out-Null
+} else {
+  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  Register-ScheduledTask `
+    -TaskName $TaskName `
+    -Action $action `
+    -Trigger $trigger `
+    -Settings $settings `
+    -Description "Topos Station Daemon (toposd)" `
+    -Force | Out-Null
+}
 
 Start-ScheduledTask -TaskName $TaskName
 Write-Host "Installed and started Scheduled Task '$TaskName' ($NodeName -> $HubUrl)"
