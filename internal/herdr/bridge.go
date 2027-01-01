@@ -337,9 +337,9 @@ func (b *Bridge) SendText(ctx context.Context, target, text string, submit bool)
 		return fmt.Errorf("herdr send-text failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	if submit {
-		delay := 80 * time.Millisecond
+		delay := 280 * time.Millisecond
 		if strings.Contains(text, "\n") || len(text) > 32 || strings.Contains(text, ".topos") {
-			delay = 240 * time.Millisecond
+			delay = 380 * time.Millisecond
 		}
 		time.Sleep(delay)
 		if out, err := exec.CommandContext(tctx, b.binPath, "pane", "send-keys", target, "enter").CombinedOutput(); err != nil {

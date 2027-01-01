@@ -2831,12 +2831,20 @@ $("#m-prompt-form").onsubmit = async (e) => {
   if (state.agentMode === "pty") {
     if (state.termWS && state.termWS.readyState === WebSocket.OPEN && state.ptyTarget === activeKey) {
       const ws = state.termWS;
-      const hasImgPath = /\.topos[\\/]uploads[\\/]|\.(png|jpe?g|webp|gif|heic|bmp)\b/i.test(text);
-      const useBracketed = (text.includes("\n") || hasImgPath) && (state.xterm?.modes?.bracketedPasteMode !== false);
-      const payload = useBracketed ? `\x1b[200~${text}\x1b[201~` : text;
-      // Always separate the text burst from Enter (\r) so TUIs (Claude Code / Codex / agy)
-      // finish paste-burst debounce & image-path attachment before receiving submit.
-      const enterDelay = hasImgPath ? 240 : (text.includes("\n") || text.length > 24 ? 120 : 60);
+      const cleanText = text.replace(/\r\n/g, "\n").replace(/[\r\n]+$/, "");
+      const hasImgPath = /\.topos[\\/]uploads[\\/]|\.(png|jpe?g|webp|gif|heic|bmp)\b/i.test(cleanText);
+      const activeAg = state.fleet
+        .flatMap((n) => n.agents || [])
+        .find((a) => a.node_name === state.activeAgent.node && a.pane_id === state.activeAgent.pane);
+      const isTUI = !!(activeAg && activeAg.agent && activeAg.agent !== "shell");
+      // Coding-agent TUIs (Codex / Claude Code / agy) enable DECSET 2004 bracketed paste;
+      // wrapping multi-char text in bracketed paste bypasses Codex's PasteBurst detector,
+      // which otherwise swallows a fast follow-up Enter (\r) as a newline.
+      const useBracketed = cleanText.length > 1 && (state.xterm?.modes?.bracketedPasteMode === true || isTUI);
+      const payload = useBracketed ? `\x1b[200~${cleanText}\x1b[201~` : cleanText;
+      const enterDelay = hasImgPath
+        ? 380
+        : (isTUI ? (cleanText.includes("\n") || cleanText.length > 40 ? 320 : 260) : 100);
       ws.send(JSON.stringify({ type: "in", data: payload }));
       setTimeout(() => {
         if (ws.readyState === WebSocket.OPEN && state.ptyTarget === activeKey) {
